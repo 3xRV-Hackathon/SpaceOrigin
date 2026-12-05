@@ -213,6 +213,28 @@ export const STRINGS = {
     creep_severity_normal: "NORMAL",
     creep_severity_elevated: "ELEVATED",
     creep_severity_severe: "SEVERE",
+
+    // Stage 6: CreepAudit full portal UI labels
+    creep_inputs_title: "1-Hour Idle Meter Readings",
+    creep_preset_geyser: "Test Faulty Geyser (49931.0 → 49931.35 in 1 hr)",
+    creep_snap_r1: "Snap Reading 1",
+    creep_snap_r2: "Snap Reading 2",
+    creep_results_title: "Phantom Load Audit Readout",
+    creep_bundle_note: "at ₹6.872/u",
+    creep_col_metric: "Audit Metric",
+    creep_col_basis: "Calculation Basis",
+    creep_col_value: "Measured Output",
+    creep_basis_rate: "(Reading 2 − Reading 1) ÷ Hours Elapsed",
+    creep_basis_units: "Hourly Draw × 24 hrs × 30 days",
+    creep_basis_cost: "30-Day Phantom Units × ₹6.872/u BESCOM LT-1 bundle",
+    creep_basis_sev: "NORMAL < 0.15 · ELEVATED 0.15–0.40 · SEVERE > 0.40 kWh/hr",
+    creep_invalid_msg: "Enter Reading 2 ≥ Reading 1 and Hours Elapsed > 0 to compute standby draw.",
+    creep_advice_normal:
+      "Standby draw (<150 W) is within normal router, fridge compressor-off, and inverter idle range.",
+    creep_advice_elevated:
+      "Continuous 150–400 W draw detected—check geyser thermostat relay, RO booster pump, or fridge door seal.",
+    creep_advice_severe:
+      "Severe >400 W continuous load with appliances off—inspect water heater coil, sump pump float, or meter wiring leak.",
   },
   kn: {
     // Core verified BESCOM / KERC FY 2026-27 keys
@@ -428,5 +450,27 @@ export const STRINGS = {
     creep_severity_normal: "ಸಾಮಾನ್ಯ",
     creep_severity_elevated: "ಹೆಚ್ಚಾಗಿದೆ",
     creep_severity_severe: "ತೀವ್ರ",
+
+    // Stage 6: CreepAudit full portal UI labels
+    creep_inputs_title: "1-ಗಂಟೆ ಐಡಲ್ ಮೀಟರ್ ರೀಡಿಂಗ್‌ಗಳು",
+    creep_preset_geyser: "ದೋಷಯುಕ್ತ ಗೀಸರ್ ಪರೀಕ್ಷೆ (49931.0 → 49931.35, 1 ಗಂಟೆ)",
+    creep_snap_r1: "ರೀಡಿಂಗ್ 1 ಫೋಟೋ",
+    creep_snap_r2: "ರೀಡಿಂಗ್ 2 ಫೋಟೋ",
+    creep_results_title: "ಸ್ಟ್ಯಾಂಡ್‌ಬೈ ಸೋರಿಕೆ ತಪಾಸಣೆ ಫಲಿತಾಂಶ",
+    creep_bundle_note: "₹6.872/u ದರದಲ್ಲಿ",
+    creep_col_metric: "ತಪಾಸಣೆ ಮಾಪನ",
+    creep_col_basis: "ಲೆಕ್ಕಾಚಾರದ ಆಧಾರ",
+    creep_col_value: "ಅಳತೆ ಫಲಿತಾಂಶ",
+    creep_basis_rate: "(ರೀಡಿಂಗ್ 2 − ರೀಡಿಂಗ್ 1) ÷ ಕಳೆದ ಗಂಟೆಗಳು",
+    creep_basis_units: "ಗಂಟೆಯ ಬಳಕೆ × 24 ಗಂಟೆ × 30 ದಿನಗಳು",
+    creep_basis_cost: "30-ದಿನದ ಯೂನಿಟ್ × ₹6.872/u ಬೆಸ್ಕಾಂ LT-1 ದರ",
+    creep_basis_sev: "ಸಾಮಾನ್ಯ < 0.15 · ಹೆಚ್ಚಾಗಿದೆ 0.15–0.40 · ತೀವ್ರ > 0.40 kWh/hr",
+    creep_invalid_msg: "ರೀಡಿಂಗ್ 2 ≥ ರೀಡಿಂಗ್ 1 ಮತ್ತು ಗಂಟೆಗಳು > 0 ನಮೂದಿಸಿ.",
+    creep_advice_normal:
+      "ಸ್ಟ್ಯಾಂಡ್‌ಬೈ ಬಳಕೆ (<150 W) ಸಾಮಾನ್ಯ ರೂಟರ್, ಫ್ರಿಡ್ಜ್ ಮತ್ತು ಇನ್ವರ್ಟರ್ ಐಡಲ್ ವ್ಯಾಪ್ತಿಯಲ್ಲಿದೆ.",
+    creep_advice_elevated:
+      "ನಿರಂತರ 150–400 W ಸೋರಿಕೆ ಕಂಡುಬಂದಿದೆ—ಗೀಸರ್ ಥರ್ಮೋಸ್ಟಾಟ್, RO ಪಂಪ್ ಅಥವಾ ಫ್ರಿಡ್ಜ್ ಸೀಲ್ ಪರಿಶೀಲಿಸಿ.",
+    creep_advice_severe:
+      "ಉಪಕರಣಗಳು ಆಫ್ ಇದ್ದರೂ >400 W ಭಾರೀ ಲೋಡ್ ಇದೆ—ವಾಟರ್ ಹೀಟರ್ ಕಾಯಿಲ್, ಸಂಪು ಪಂಪ್ ಅಥವಾ ವೈರಿಂಗ್ ಸೋರಿಕೆ ತಕ್ಷಣ ಪರಿಶೀಲಿಸಿ.",
   },
 };

@@ -11,6 +11,7 @@ import {
   Zap,
 } from "lucide-react";
 import BillXRay from "./components/BillXRay";
+import CreepAudit from "./components/CreepAudit";
 import Headroom from "./components/Headroom";
 import { STRINGS } from "./i18n/strings";
 
@@ -55,19 +56,6 @@ const PORTAL_COPY = {
   },
 };
 
-const PLACEHOLDER_PANELS = {
-  forecaster: {
-    titleKey: "panel_forecaster_title",
-    summaryKey: "panel_forecaster_summary",
-    sampleKey: "due_date_violation",
-  },
-  creep: {
-    titleKey: "panel_creep_title",
-    summaryKey: "panel_creep_summary",
-    sampleKey: "load_savings",
-  },
-};
-
 export default function App() {
   const [activeTab, setActiveTab] = useState("xray");
   const [activeTile, setActiveTile] = useState("xray");
@@ -82,7 +70,6 @@ export default function App() {
 
   const t = STRINGS[lang];
   const p = PORTAL_COPY[lang];
-  const activePanel = PLACEHOLDER_PANELS[activeTab];
 
   function toggleBannerPlayback() {
     const videoEl = bannerVideoRef.current;
@@ -328,27 +315,9 @@ export default function App() {
             <Headroom lang={lang} />
           </div>
         ) : (
-          <section
-            key={activeTab}
-            role="tabpanel"
-            className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden"
-          >
-            <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-5 py-3">
-              <h2 className="font-serif text-lg font-semibold text-[#1E2A32]">
-                {t[activePanel.titleKey]}
-              </h2>
-            </div>
-
-            <div className="p-6">
-              <p className="text-sm text-[#52606D] leading-relaxed max-w-2xl">
-                {t[activePanel.summaryKey]}
-              </p>
-
-              <div className="mt-5 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] border-l-4 border-l-[#F2B705] px-4 py-3 text-sm font-medium text-[#1E2A32]">
-                {t[activePanel.sampleKey]}
-              </div>
-            </div>
-          </section>
+          <div key="creep" role="tabpanel" className="animate-fade-in-up">
+            <CreepAudit lang={lang} />
+          </div>
         )}
       </main>
 
