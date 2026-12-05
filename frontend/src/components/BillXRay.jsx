@@ -13,6 +13,13 @@ import {
   Wrench,
 } from "lucide-react";
 import AeeCard from "./AeeCard";
+import {
+  auditBill,
+  extractBill,
+  extractSample,
+  isBackendUnreachable,
+  normalizeAuditResponse,
+} from "../api";
 import { STRINGS } from "../i18n/strings";
 
 // Exact locked schemas & verified BESCOM / KERC FY 2026-27 presets
@@ -494,13 +501,20 @@ const SEGMENT_COLORS = {
   },
 };
 
+const PRESET_TO_SAMPLE_ID = {
+  nov2026: "nov_2026_valid",
+  ocrTypo: "nov_2026_typo",
+  delayed38: "delayed_38d_anomaly",
+  lateDue: "late_issued_post_due",
+};
+
 function evaluateChecksum(extracted) {
   const pres = Number(extracted.pres_rdg);
   const prev = Number(extracted.prev_rdg);
   const constant = Number(extracted.constant || 1);
   const billed = Number(extracted.billed_units);
   const computed = Number(((pres - prev) * constant).toFixed(2));
-  const unitsMatch = Math.abs(computed - billed) < 0.01;
+  const unitsMatch = pres >= prev && Math.abs(computed - billed) <= 0.5;
 
   return {
     passed: unitsMatch,
@@ -535,6 +549,29 @@ export default function BillXRay({ lang, presetRequest }) {
   const [fileName, setFileName] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [uploadError, setUploadError] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function hydrateInitialPreset() {
+      try {
+        const extData = await extractSample(PRESET_TO_SAMPLE_ID.nov2026);
+        if (cancelled) return;
+        setExtractState(extData);
+        setPresInput(String(extData.extracted?.pres_rdg ?? ""));
+        if (extData.checksum?.passed) {
+          const audData = await auditBill(extData.extracted);
+          if (!cancelled) setAuditState(audData);
+        }
+      } catch {
+        // Keep initial offline preset when backend is unreachable
+      }
+    }
+    hydrateInitialPreset();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (presetRequest?.key && PRESET_BILLS[presetRequest.key]) {
@@ -550,40 +587,68 @@ export default function BillXRay({ lang, presetRequest }) {
     };
   }, [previewUrl]);
 
-  function selectPreset(presetKey) {
+  async function selectPreset(presetKey) {
     const preset = PRESET_BILLS[presetKey];
+    const sampleId = PRESET_TO_SAMPLE_ID[presetKey];
     setActivePreset(presetKey);
+    setUploadError(null);
     setExtractState(preset.extract);
     setAuditState(preset.audit);
     setPresInput(String(preset.extract.extracted.pres_rdg));
+
+    if (!sampleId) return;
+    setIsLoading(true);
+    try {
+      const extData = await extractSample(sampleId);
+      setExtractState(extData);
+      setPresInput(String(extData.extracted?.pres_rdg ?? ""));
+      if (extData.checksum?.passed) {
+        const audData = await auditBill(extData.extracted);
+        setAuditState(audData);
+      }
+    } catch (err) {
+      if (!isBackendUnreachable(err)) {
+        setUploadError(err?.message || "Failed to load preset");
+      }
+    } finally {
+      setIsLoading(false);
+    }
   }
 
   async function handleFileUpload(file) {
-    if (!file || !file.type.startsWith("image/")) return;
+    if (!file) return;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
 
-    const objectUrl = URL.createObjectURL(file);
+    const isImg = file.type.startsWith("image/");
+    const objectUrl = isImg ? URL.createObjectURL(file) : null;
     setPreviewUrl(objectUrl);
     setFileName(file.name);
     setActivePreset("upload");
+    setUploadError(null);
     setIsLoading(true);
 
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/extract", { method: "POST", body: formData });
-      if (res.ok) {
-        const data = await res.json();
-        setExtractState(data);
-        setPresInput(String(data.extracted?.pres_rdg ?? ""));
-        if (data.checksum?.passed) {
-          await runAuditWithFallback(data.extracted, MOCK_AUDIT_VALID);
-        }
+      const data = await extractBill(file, false);
+      setExtractState(data);
+      setPresInput(String(data.extracted?.pres_rdg ?? ""));
+
+      if (data.is_valid_document === false) {
         setIsLoading(false);
         return;
       }
-    } catch {
-      // Fallback to verified OCR typo demo payload when backend is offline
+
+      if (data.checksum?.passed) {
+        await runAuditWithFallback(data.extracted, MOCK_AUDIT_VALID);
+      }
+      setIsLoading(false);
+      return;
+    } catch (err) {
+      if (!isBackendUnreachable(err)) {
+        setUploadError(err?.message || "Invalid file uploaded.");
+        setIsLoading(false);
+        return;
+      }
+      // Fallback to verified OCR typo demo payload ONLY when backend is unreachable
     }
 
     setExtractState(MOCK_EXTRACT_TYPO);
@@ -594,20 +659,17 @@ export default function BillXRay({ lang, presetRequest }) {
 
   async function runAuditWithFallback(extractedPayload, fallbackAudit) {
     try {
-      const res = await fetch("/api/audit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(extractedPayload),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setAuditState(data);
+      const data = await auditBill(extractedPayload);
+      setAuditState(data);
+      return;
+    } catch (err) {
+      if (!isBackendUnreachable(err)) {
+        setUploadError(err?.message || "Audit failed.");
         return;
       }
-    } catch {
-      // Fallback cleanly when offline
+      // Fallback cleanly when backend is offline
     }
-    setAuditState(fallbackAudit);
+    setAuditState(normalizeAuditResponse(fallbackAudit));
   }
 
   async function applyPresentReading(nextValue) {
@@ -623,6 +685,7 @@ export default function BillXRay({ lang, presetRequest }) {
 
     setExtractState({
       ...extractState,
+      is_valid_document: true,
       extracted: updatedExtracted,
       checksum: nextChecksum,
     });
@@ -640,18 +703,51 @@ export default function BillXRay({ lang, presetRequest }) {
 
   const ext = extractState.extracted;
   const checksum = extractState.checksum;
-  const isChecksumPassed = Boolean(checksum?.passed);
+  const isRejectedDoc = extractState.is_valid_document === false;
+  const isOfflineManualFallback = extractState.provider_used === "offline_manual_fallback";
+  const isChecksumPassed = !isRejectedDoc && Boolean(checksum?.passed);
+  const canOneTapFix =
+    !isRejectedDoc &&
+    !isOfflineManualFallback &&
+    !isChecksumPassed &&
+    Number(ext?.billed_units ?? 0) > 0;
+  const rejectionReason =
+    lang === "kn"
+      ? extractState.rejection_reason_kn ||
+        extractState.rejection_reason_en ||
+        checksum?.errors?.[0] ||
+        "ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ಚಿತ್ರವು ವಿದ್ಯುತ್ ಬಿಲ್ ಅಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ ಬೆಸ್ಕಾಂ ಬಿಲ್ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+      : extractState.rejection_reason_en ||
+        checksum?.errors?.[0] ||
+        "Uploaded image does not appear to be an electricity bill. Please upload a clear BESCOM bill photo.";
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* LEFT COLUMN: Dropzone, 4 Presets, Slip Ledger & Checksum Gate */}
       <div className="lg:col-span-5 space-y-4">
         <section className="bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
-          <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex items-center justify-between gap-2">
+          <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-serif text-base font-semibold text-[#1E2A32]">
               {t.xray_upload_title}
             </h2>
-            <span className="font-mono text-[11px] text-[#52606D]">{extractState.model_used}</span>
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+              <span
+                className={`px-1.5 py-0.5 rounded-[4px] border font-bold ${
+                  extractState.cache_hit
+                    ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#0D7A73]"
+                    : "bg-white border-[#DDD5C5] text-[#B82925]"
+                }`}
+              >
+                {extractState.cache_hit ? "CACHED" : "LIVE"}
+              </span>
+              {extractState.provider_used && (
+                <span className="text-[#1E2A32] font-semibold">{extractState.provider_used}</span>
+              )}
+              <span className="text-[#52606D]">· {extractState.model_used}</span>
+              {extractState.latency_ms !== undefined && extractState.latency_ms !== null && (
+                <span className="text-[#52606D]">· {Number(extractState.latency_ms).toFixed(0)} ms</span>
+              )}
+            </div>
           </div>
 
           <div className="p-4">
@@ -685,7 +781,7 @@ export default function BillXRay({ lang, presetRequest }) {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,application/pdf"
                 className="hidden"
                 onChange={(e) => {
                   const chosen = e.target.files?.[0];
@@ -693,13 +789,19 @@ export default function BillXRay({ lang, presetRequest }) {
                 }}
               />
 
-              {previewUrl ? (
+              {previewUrl || fileName ? (
                 <div className="flex items-center gap-3 text-left">
-                  <img
-                    src={previewUrl}
-                    alt={fileName || "Uploaded BESCOM slip"}
-                    className="w-14 h-14 rounded-md object-cover border border-[#DDD5C5] shrink-0 bg-white"
-                  />
+                  {previewUrl ? (
+                    <img
+                      src={previewUrl}
+                      alt={fileName || "Uploaded BESCOM slip"}
+                      className="w-14 h-14 rounded-md object-cover border border-[#DDD5C5] shrink-0 bg-white"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-md border border-[#DDD5C5] shrink-0 bg-white flex items-center justify-center">
+                      <FileImage className="w-6 h-6 text-[#B82925]" strokeWidth={1.75} />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1E2A32] truncate">
                       <FileImage className="w-3.5 h-3.5 text-[#B82925] shrink-0" strokeWidth={1.75} />
@@ -718,6 +820,23 @@ export default function BillXRay({ lang, presetRequest }) {
                 </div>
               )}
             </div>
+
+            {uploadError && (
+              <div className="mt-3 rounded-md bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-xs font-medium text-[#B82925]">
+                {uploadError}
+              </div>
+            )}
+
+            {isRejectedDoc && (
+              <div className="mt-3 rounded-md bg-[#FEF2F2] border border-[#B82925] border-l-4 border-l-[#B82925] px-3 py-2.5 text-xs text-[#1E2A32]">
+                <p className="font-bold text-[#B82925]">
+                  {lang === "kn"
+                    ? "ಅಮಾನ್ಯ ದಾಖಲೆ — ವಿದ್ಯುತ್ ಬಿಲ್ ಪತ್ತೆಯಾಗಲಿಲ್ಲ"
+                    : "Not a Valid Electricity Bill"}
+                </p>
+                <p className="mt-1 text-[#52606D] leading-relaxed">{rejectionReason}</p>
+              </div>
+            )}
 
             {/* 4 Instant Demo Preset Buttons */}
             <div className="mt-4 pt-3.5 border-t border-[#DDD5C5]">
@@ -757,8 +876,17 @@ export default function BillXRay({ lang, presetRequest }) {
                 : "bg-[#B82925] border-[#961E1B] text-white"
             }`}
           >
-            <span className="font-mono text-xs font-semibold">{t.xray_meta_tariff}: LT-1</span>
-            {isChecksumPassed ? (
+            <span className="font-mono text-xs font-semibold">
+              {t.xray_meta_tariff}: {ext.tariff_category || "LT-1"}
+            </span>
+            {isRejectedDoc ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                <ShieldAlert className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>
+                  {extractState.detected_document_type || "UNRELATED_IMAGE"}
+                </span>
+              </span>
+            ) : isChecksumPassed ? (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D7A73]">
                 <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>{t.xray_checksum_passed}</span>
@@ -827,10 +955,10 @@ export default function BillXRay({ lang, presetRequest }) {
                         : "border-[#C83E37] text-[#C83E37]"
                     }`}
                   />
-                  {!isChecksumPassed && (
+                  {canOneTapFix && (
                     <button
                       type="button"
-                      onClick={() => applyPresentReading(ext.prev_rdg + ext.billed_units)}
+                      onClick={() => applyPresentReading(Number(ext.prev_rdg || 0) + Number(ext.billed_units || 0))}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold bg-[#B82925] text-white hover:bg-[#961E1B] border border-[#F2B705]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
                     >
                       <Wrench className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -850,7 +978,26 @@ export default function BillXRay({ lang, presetRequest }) {
 
       {/* RIGHT COLUMN: Renders ONLY after Checksum passes */}
       <div className="lg:col-span-7 space-y-4">
-        {!isChecksumPassed ? (
+        {isRejectedDoc ? (
+          <section className="bg-white border border-[#B82925] rounded-md overflow-hidden">
+            <div className="bg-[#B82925] px-4 py-2.5 text-white flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-[#F2B705]" strokeWidth={1.75} />
+              <span className="font-serif text-sm font-semibold">
+                {lang === "kn"
+                  ? "ಅಮಾನ್ಯ ಫೋಟೋ ನಿರಾಕರಿಸಲಾಗಿದೆ (ಹ್ಯಾಲ್ಯುಸಿನೇಷನ್ ತಡೆಗಟ್ಟಲಾಗಿದೆ)"
+                  : "Upload Rejected — Anti-Hallucination Gate"}
+              </span>
+            </div>
+            <div className="p-6 text-center space-y-2">
+              <p className="text-sm font-semibold text-[#B82925]">{rejectionReason}</p>
+              <p className="text-xs text-[#52606D] max-w-md mx-auto leading-relaxed">
+                {lang === "kn"
+                  ? "ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ ಬೆಸ್ಕಾಂ / ಕರ್ನಾಟಕ ವಿದ್ಯುತ್ ಬಿಲ್ ಫೋಟೋವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ ಅಥವಾ ಎಡಭಾಗದ ಮಾದರಿ ಬಟನ್ ಒತ್ತಿರಿ."
+                  : "Audit calculation was skipped so zero fake rupees are shown. Upload a BESCOM / Karnataka electricity bill photo or try an instant preset on the left."}
+              </p>
+            </div>
+          </section>
+        ) : !isChecksumPassed ? (
           <section className="bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
             <div className="bg-[#B82925] px-4 py-2.5 text-white flex items-center gap-2">
               <Lock className="w-4 h-4" strokeWidth={1.75} />
@@ -900,7 +1047,11 @@ export default function BillXRay({ lang, presetRequest }) {
               <div className="p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <h2 className="font-serif text-lg sm:text-xl font-semibold text-[#1E2A32]">
-                    {auditState.status === "VALID" ? t.valid_bill : t.flagged_bill}
+                    {auditState.is_credit_balance
+                      ? t.credit_bill
+                      : auditState.status === "VALID"
+                        ? t.valid_bill
+                        : t.flagged_bill}
                   </h2>
 
                   <div className="text-right">
@@ -917,19 +1068,19 @@ export default function BillXRay({ lang, presetRequest }) {
                   <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
                     <span className="text-[11px] text-[#52606D] block">{t.verdict_reconciled}</span>
                     <span className="font-mono font-semibold text-[#1E2A32]">
-                      ₹{auditState.reconciled_total.toFixed(2)}
+                      ₹{Number(auditState.reconciled_total ?? 0).toFixed(2)}
                     </span>
                   </div>
                   <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
                     <span className="text-[11px] text-[#52606D] block">{t.verdict_printed}</span>
                     <span className="font-mono font-semibold text-[#1E2A32]">
-                      ₹{auditState.printed_net_payable.toFixed(2)}
+                      ₹{Number(auditState.printed_net_payable ?? 0).toFixed(2)}
                     </span>
                   </div>
                   <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
                     <span className="text-[11px] text-[#52606D] block">{t.verdict_delta}</span>
                     <span className="font-mono font-semibold text-[#0D7A73]">
-                      ₹{auditState.delta_rupees.toFixed(2)}
+                      ₹{Number(auditState.delta_rupees ?? 0).toFixed(2)}
                     </span>
                   </div>
                 </div>
@@ -953,6 +1104,7 @@ export default function BillXRay({ lang, presetRequest }) {
             )}
 
             {/* 3. Smooth Animated 3-Segment Proportional Horizontal Waterfall Bar */}
+            {auditState.waterfall?.length > 0 && (
             <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
               <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex flex-wrap items-baseline justify-between gap-2">
                 <div>
@@ -962,7 +1114,7 @@ export default function BillXRay({ lang, presetRequest }) {
                   <p className="text-xs text-[#52606D]">{t.waterfall_subtitle}</p>
                 </div>
                 <span className="font-mono text-xs font-semibold text-[#1E2A32]">
-                  100.0% · ₹{auditState.reconciled_total.toFixed(2)}
+                  100.0% · ₹{Number(auditState.reconciled_total ?? 0).toFixed(2)}
                 </span>
               </div>
 
@@ -1011,6 +1163,7 @@ export default function BillXRay({ lang, presetRequest }) {
                 </div>
               </div>
             </section>
+            )}
 
             {/* 4. 'Every Value Explained (Line-by-Line Audit Table)' */}
             {auditState.line_items?.length > 0 && (
@@ -1212,7 +1365,15 @@ function LineByLineAuditTable({ items, lang, t }) {
           <tbody className="divide-y divide-[#DDD5C5] text-xs">
             {items.map((row, idx) => {
               const isBescomError = row.status === "ERROR_BESCOM";
-              const isPolicy = row.status === "KERC_POLICY";
+              const isPolicy = row.status === "KERC_POLICY" || row.status === "POLICY_INFO";
+              const isUserAction = row.status === "ACTION_USER";
+              const displayFormula = row.formula ?? row.formula_shown ?? "";
+              const displayAmount =
+                row.amount !== undefined && row.amount !== null
+                  ? row.amount
+                  : row.printed_amount !== undefined && row.printed_amount !== null
+                    ? row.printed_amount
+                    : Number(row.expected_amount ?? 0);
 
               return (
                 <tr key={idx} className={isBescomError ? "bg-[#FEF2F2]" : "bg-white"}>
@@ -1225,14 +1386,14 @@ function LineByLineAuditTable({ items, lang, t }) {
                     </div>
                   </td>
                   <td className="px-3 py-3 align-top font-mono text-[11px] text-[#52606D] whitespace-nowrap">
-                    {row.formula}
+                    {displayFormula}
                   </td>
                   <td
                     className={`px-3 py-3 align-top text-right font-mono font-bold whitespace-nowrap ${
                       isBescomError ? "text-[#B82925]" : "text-[#1E2A32]"
                     }`}
                   >
-                    ₹{Number(row.amount).toFixed(2)}
+                    ₹{Number(displayAmount).toFixed(2)}
                   </td>
                   <td className="px-4 py-3 align-top text-right whitespace-nowrap">
                     {isBescomError ? (
@@ -1242,6 +1403,10 @@ function LineByLineAuditTable({ items, lang, t }) {
                     ) : isPolicy ? (
                       <span className="inline-block bg-[#FFF8E1] border border-[#F2B705] text-[#1E2A32] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
                         {t.line_status_policy}
+                      </span>
+                    ) : isUserAction ? (
+                      <span className="inline-block bg-[#FFF8E1] border border-[#B87A14] text-[#B87A14] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+                        YOUR SIDE
                       </span>
                     ) : (
                       <span className="inline-block bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
@@ -1260,11 +1425,26 @@ function LineByLineAuditTable({ items, lang, t }) {
 }
 
 function PaymentWindowGuard({ dueDateAudit, t }) {
+  if (dueDateAudit.status === "UNKNOWN") {
+    return (
+      <section className="animate-fade-in-up bg-[#FAF7F0] border border-[#DDD5C5] rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#52606D]">
+        <div className="flex items-center gap-2 font-semibold text-[#1E2A32]">
+          <CalendarClock className="w-4 h-4 text-[#52606D] shrink-0" strokeWidth={1.75} />
+          <span>{t.pay_guard_title}</span>
+        </div>
+        <span>{dueDateAudit.explanation || "Issue/due dates omitted on slip."}</span>
+      </section>
+    );
+  }
+
   const isViolation =
-    dueDateAudit.violation === true || dueDateAudit.status === "ISSUED_AFTER_DUE";
+    dueDateAudit.violation === true ||
+    dueDateAudit.status === "ISSUED_AFTER_DUE" ||
+    dueDateAudit.status === "SHORT_WINDOW";
 
   if (!isViolation) {
-    const dueLabel = dueDateAudit.printed_due_label || dueDateAudit.due_date || "";
+    const dueLabel =
+      dueDateAudit.printed_due_label || dueDateAudit.printed_due_date || dueDateAudit.due_date || "";
     return (
       <section className="animate-fade-in-up bg-[#ECFDF5] border border-[#A7F3D0] border-l-4 border-l-[#0D7A73] rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-[#0D7A73]">
@@ -1279,9 +1459,14 @@ function PaymentWindowGuard({ dueDateAudit, t }) {
   }
 
   const issuedShort = dueDateAudit.issued_label || dueDateAudit.bill_issue_date;
-  const dueShort = dueDateAudit.printed_due_label || dueDateAudit.due_date;
+  const dueShort =
+    dueDateAudit.printed_due_label || dueDateAudit.printed_due_date || dueDateAudit.due_date;
   const lawfulShort = dueDateAudit.lawful_min_due_label || dueDateAudit.lawful_min_due_date;
-  const deltaShort = dueDateAudit.days_delta_label || "-3 days!";
+  const deltaShort =
+    dueDateAudit.days_delta_label ||
+    (dueDateAudit.payment_window_days !== null && dueDateAudit.payment_window_days !== undefined
+      ? `${dueDateAudit.payment_window_days} days!`
+      : "-3 days!");
   const interestAmt = Number(dueDateAudit.contestable_interest_inr || 0).toFixed(2);
 
   return (

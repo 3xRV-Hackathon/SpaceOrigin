@@ -25,7 +25,10 @@ export default function AeeCard({ anomalyCard, dueDateAudit, lang }) {
     window.print();
   }
 
-  const hasDueViolation = dueDateAudit?.status === "ISSUED_AFTER_DUE";
+  const hasDueViolation =
+    Boolean(dueDateAudit?.violation) ||
+    dueDateAudit?.status === "ISSUED_AFTER_DUE" ||
+    dueDateAudit?.status === "SHORT_WINDOW";
 
   return (
     <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
