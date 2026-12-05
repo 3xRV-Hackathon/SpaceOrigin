@@ -153,6 +153,7 @@ class ForecastRequest(BaseModel):
     heatwave_delta_c: float = Field(default=0.0)
     ac_tweak_on: bool = False
     geyser_tweak_on: bool = False
+    forecast_mode: Literal["auto", "live_open_meteo", "april_scenario"] = "auto"
 
     @model_validator(mode="after")
     def validate_day_within_cycle(self) -> "ForecastRequest":

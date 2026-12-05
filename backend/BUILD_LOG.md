@@ -95,6 +95,31 @@
 - Unified April targets: `Normal: 196.8`, `Heatwave: 205.8`, `Tweaked: 193.4`.
 - Live Open-Meteo Bengaluru check: `2026-12-05 open-meteo 16 [28.7, 28.8, 29.3, 30.0, 29.8] CACHE MATCH: True`.
 
+---
+
+## Module 5 — Demo Fixtures (`demo_fixtures.py`) & FastAPI Server (`main.py`)
+**Status:** Verified & Passing (`5/5` tests in `test_api.py`, `41/41` total across `backend/tests`, live `uvicorn` HTTP server probe passing across all endpoints + Swagger `/docs`)
+
+### Files Created / Updated
+- `backend/demo_fixtures.py` — 5 instant bill sample payloads (`nov_2026_valid`, `nov_2026_typo`, `delayed_38d_anomaly`, `negative_iod_credit`, `late_issued_post_due`), 3 instant meter LCD sample payloads (`day18_april`, `creep_t1`, `creep_t2`), and `BLR_12M_HISTORY`.
+- `backend/main.py` — FastAPI server with CORS (`localhost:5173`, `127.0.0.1:5173`), lifespan startup (SQLite WAL init, Ridge fitting, Open-Meteo pre-warm), global unhandled-exception handler, upload validation (`15 MB` limit, mime inference), and 9 endpoints:
+  - `GET /api/v1/health`
+  - `POST /api/v1/extract`
+  - `POST /api/v1/extract-sample/{sample_id}`
+  - `POST /api/v1/audit`
+  - `POST /api/v1/forecast` (auto-anchors April scenario temperature pattern when simulating April heatwaves during December while using live Open-Meteo data)
+  - `POST /api/v1/creep`
+  - `GET /api/v1/weather/bengaluru`
+  - `POST /api/v1/meter-read`
+  - `POST /api/v1/meter-read-sample/{sample_id}`
+- `backend/schemas.py` — Added `forecast_mode` (`"auto" | "live_open_meteo" | "april_scenario"`) to `ForecastRequest`.
+- `backend/tests/test_api.py` — End-to-end `TestClient` suite covering all 9 routes, 5 bill samples, 3 meter samples, 404/400/503 error paths, KERC 15-clear-day violation, and Ridge forecast + creep outputs.
+
+### Verification Results
+- `pytest backend\tests -v` -> `41 passed in 1.05s`.
+- Live `uvicorn` HTTP probe on `http://127.0.0.1:8000`: `/api/v1/health` (`200`), `/api/v1/weather/bengaluru` (`200`, `open-meteo`, 16 days), `/api/v1/extract-sample/nov_2026_typo` (`checksum.passed=False`), `/api/v1/extract-sample/late_issued_post_due` -> `/api/v1/audit` (`FLAGGED`, `ISSUED_AFTER_DUE`, `lawful_min_due_date=2026-12-03`), `/api/v1/forecast` (`207.4 ± 8.5 u`, `cliff_prob=0.81`), `/api/v1/creep` (`ELEVATED`, `1731.74`), `/api/v1/meter-read-sample/day18_april` (`50051.0 kWh`, `120.0` used), and `/docs` (`200`).
+
+
 
 
 
