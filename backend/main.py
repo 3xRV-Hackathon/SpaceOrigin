@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
+import sys
 import time
 from typing import Optional
 
@@ -12,6 +13,10 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+
+_BACKEND_DIR = str(Path(__file__).resolve().parent)
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
 
 import database
 import demo_fixtures
@@ -93,6 +98,7 @@ async def _read_and_sanitize_upload(file: UploadFile) -> tuple[bytes, str]:
     return sanitized_bytes, mime_type
 
 
+@app.get("/health", response_model=schemas.HealthResponse, include_in_schema=False)
 @app.get("/api/v1/health", response_model=schemas.HealthResponse)
 async def health_check() -> schemas.HealthResponse:
     """Report SQLite readiness, configured AI providers, weather cache status, and offline mode."""

@@ -8,7 +8,6 @@ import {
   Play,
   ShieldCheck,
   TrendingUp,
-  Zap,
 } from "lucide-react";
 import BillXRay from "./components/BillXRay";
 import CreepAudit from "./components/CreepAudit";
@@ -28,15 +27,6 @@ const PORTAL_COPY = {
     bannerBody:
       "Verify KERC FY 2026–27 tariff arithmetic, protect your 200-unit Gruha Jyothi cliff, and isolate phantom standby load.",
     bannerCta: "Check My Bill Now",
-    servicesHeading: "Citizen Electricity Services",
-    tileXray: "Bill X-Ray",
-    tileXraySub: "Line-by-Line Audit",
-    tileCliff: "200 u Cliff Forecaster",
-    tileCliffSub: "Gruha Jyothi Guard",
-    tileCreep: "1-Hr Creep Audit",
-    tileCreepSub: "Standby Leakage",
-    tileLoad: "Load Savings Audit",
-    tileLoadSub: "Sanctioned kW Check",
   },
   kn: {
     helpline: "ಬೆಸ್ಕಾಂ ಸಹಾಯವಾಣಿ: 1912",
@@ -44,22 +34,12 @@ const PORTAL_COPY = {
     bannerBody:
       "KERC FY 2026–27 ದರ ಲೆಕ್ಕಾಚಾರವನ್ನು ಪರಿಶೀಲಿಸಿ, 200-ಯೂನಿಟ್ ಗೃಹ ಜ್ಯೋತಿ ಮಿತಿಯನ್ನು ರಕ್ಷಿಸಿ ಮತ್ತು ಸ್ಟ್ಯಾಂಡ್‌ಬೈ ಸೋರಿಕೆಯನ್ನು ಪತ್ತೆಹಚ್ಚಿ.",
     bannerCta: "ನನ್ನ ಬಿಲ್ ಪರಿಶೀಲಿಸಿ",
-    servicesHeading: "ನಾಗರಿಕ ವಿದ್ಯುತ್ ಸೇವೆಗಳು",
-    tileXray: "ಬಿಲ್ ಎಕ್ಸ್-ರೇ",
-    tileXraySub: "ಸಾಲು-ಸಾಲು ಪರಿಶೀಲನೆ",
-    tileCliff: "200 u ಕ್ಲಿಫ್ ಮುನ್ಸೂಚನೆ",
-    tileCliffSub: "ಗೃಹ ಜ್ಯೋತಿ ರಕ್ಷಣೆ",
-    tileCreep: "1-ಗಂಟೆ ಕ್ರೀಪ್ ತಪಾಸಣೆ",
-    tileCreepSub: "ಸ್ಟ್ಯಾಂಡ್‌ಬೈ ಸೋರಿಕೆ",
-    tileLoad: "ಲೋಡ್ ಉಳಿತಾಯ ತಪಾಸಣೆ",
-    tileLoadSub: "ಮಂಜೂರಾದ kW ಪರಿಶೀಲನೆ",
   },
 };
 
 export default function App() {
   const [activeTab, setActiveTab] = useState("xray");
   const [activeTile, setActiveTile] = useState("xray");
-  const [presetRequest, setPresetRequest] = useState(null);
   const [lang, setLang] = useState("en");
   const [videoAvailable, setVideoAvailable] = useState(true);
   const [photoFallbackAvailable, setPhotoFallbackAvailable] = useState(true);
@@ -92,9 +72,6 @@ export default function App() {
   function handleTileSelect(tileId, targetTab) {
     setActiveTile(tileId);
     setActiveTab(targetTab);
-    if (tileId === "load") {
-      setPresetRequest({ key: "nov2026", nonce: Date.now() });
-    }
     workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -261,38 +238,31 @@ export default function App() {
       <section className="no-print bg-[#FAF7F0] pt-5 pb-2">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <h2 className="text-center font-serif text-base font-semibold text-[#1E2A32] mb-2.5">
-            {p.servicesHeading}
+            {t.services_heading}
           </h2>
 
           <div className="rounded-md overflow-hidden bg-[#B82925] border-t-[3px] border-[#F2B705] border-x border-b border-x-[#961E1B] border-b-[#961E1B]">
-            <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 divide-x divide-white/15">
+            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/15">
               <ServiceTile
                 icon={FileText}
-                title={p.tileXray}
-                subtitle={p.tileXraySub}
+                title={t.tile_xray_title}
+                subtitle={t.tile_xray_sub}
                 active={activeTile === "xray"}
                 onClick={() => handleTileSelect("xray", "xray")}
               />
               <ServiceTile
                 icon={TrendingUp}
-                title={p.tileCliff}
-                subtitle={p.tileCliffSub}
+                title={t.tile_cliff_title}
+                subtitle={t.tile_cliff_sub}
                 active={activeTile === "forecaster"}
                 onClick={() => handleTileSelect("forecaster", "forecaster")}
               />
               <ServiceTile
                 icon={Clock}
-                title={p.tileCreep}
-                subtitle={p.tileCreepSub}
+                title={t.tile_creep_title}
+                subtitle={t.tile_creep_sub}
                 active={activeTile === "creep"}
                 onClick={() => handleTileSelect("creep", "creep")}
-              />
-              <ServiceTile
-                icon={Zap}
-                title={p.tileLoad}
-                subtitle={p.tileLoadSub}
-                active={activeTile === "load"}
-                onClick={() => handleTileSelect("load", "xray")}
               />
             </div>
           </div>
@@ -306,7 +276,7 @@ export default function App() {
       >
         {activeTab === "xray" ? (
           <div key="xray" role="tabpanel" className="animate-fade-in-up">
-            <BillXRay lang={lang} presetRequest={presetRequest} />
+            <BillXRay lang={lang} />
           </div>
         ) : activeTab === "forecaster" ? (
           <div key="forecaster" role="tabpanel" className="animate-fade-in-up">

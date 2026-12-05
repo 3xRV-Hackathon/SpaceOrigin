@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
   CartesianGrid,
@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { Camera, Flame, ScanLine, ShieldAlert, TrendingUp } from "lucide-react";
+import { isBackendUnreachable, readMeterPhoto, readMeterSample, runForecast } from "../api";
 import { STRINGS } from "../i18n/strings";
 
 const SIGMA_REM = 9.0;
@@ -78,27 +79,92 @@ export default function Headroom({ lang }) {
     snapped: false,
     loading: false,
   });
+  const [liveForecast, setLiveForecast] = useState(null);
+  const [snapError, setSnapError] = useState(null);
 
   const base = SCENARIO_BASE[scenario];
   const effectiveU18 =
-    meterSnap.snapped && scenario === "april" ? meterSnap.unitsUsed : base.u18;
+    meterSnap.snapped ? meterSnap.unitsUsed : base.u18;
+
+  useEffect(() => {
+    let cancelled = false;
+    async function syncForecast() {
+      try {
+        const data = await runForecast({
+          u_t: effectiveU18,
+          day_t: 18,
+          cycle_days: 30,
+          personal_cap: 150.0,
+          sanc_load_kw: 2.0,
+          fppca_rate: 0.38,
+          past_mean_tmax: scenario === "april" ? 33.0 : 28.0,
+          heatwave_delta_c: heatwave ? 3.0 : 0.0,
+          ac_tweak_on: tweakAc,
+          geyser_tweak_on: tweakGeyser,
+          forecast_mode: scenario === "april" ? "april_scenario" : "live_open_meteo",
+        });
+        if (!cancelled) {
+          setLiveForecast(data);
+        }
+      } catch {
+        // Fallback smoothly to deterministic local preview when backend is unreachable
+      }
+    }
+    syncForecast();
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveU18, scenario, heatwave, tweakAc, tweakGeyser]);
 
   const tweakDelta = (tweakAc ? -8.4 : 0) + (tweakGeyser ? -4.0 : 0);
   const rawProjected = heatwave ? base.heatwaveProjected : base.normalProjected;
-  const projectedUnits = Number((rawProjected + tweakDelta).toFixed(1));
+  const localProjectedUnits = Number((rawProjected + tweakDelta).toFixed(1));
 
-  const capBreachProb = probExceeding(projectedUnits, 150);
-  const cliffBreachProb = probExceeding(projectedUnits, 200);
+  const projectedUnits = liveForecast
+    ? Number(liveForecast.projected_units)
+    : localProjectedUnits;
+  const sigmaRem = liveForecast ? Number(liveForecast.uncertainty_band) : SIGMA_REM;
+  const cliffJumpInr = liveForecast ? Number(liveForecast.cliff_rupee_jump) : CLIFF_JUMP_INR;
+
+  const capBreachProb = liveForecast
+    ? Number(liveForecast.cap_breach_prob)
+    : probExceeding(localProjectedUnits, 150);
+  const cliffBreachProb = liveForecast
+    ? Number(liveForecast.cliff_breach_prob)
+    : probExceeding(localProjectedUnits, 200);
   const capPct = Math.round(capBreachProb * 100);
   const cliffPct = Math.round(cliffBreachProb * 100);
 
-  const safeBudget200 = Number(((200 - effectiveU18) / REMAINING_DAYS).toFixed(2));
-  const safeBudget150 = Number(Math.max(0, (150 - effectiveU18) / REMAINING_DAYS).toFixed(2));
+  const safeBudget200 = liveForecast
+    ? Number(liveForecast.safe_daily_budget_cliff)
+    : Number(((200 - effectiveU18) / REMAINING_DAYS).toFixed(2));
+  const safeBudget150 = liveForecast
+    ? Number(liveForecast.safe_daily_budget_cap)
+    : Number(Math.max(0, (150 - effectiveU18) / REMAINING_DAYS).toFixed(2));
   const primaryBudget = scenario === "normal" ? safeBudget150 : safeBudget200;
 
+  const maeNaive = liveForecast?.validation_mae?.naive_last_cycle ?? 18.4;
+  const maeLinear = liveForecast?.validation_mae?.linear_run_rate ?? 11.2;
+  const maeRidge = liveForecast?.validation_mae?.weather_tmax_ridge ?? 7.9;
+
   const chartData = useMemo(() => {
+    if (liveForecast?.daily_series?.length > 0) {
+      return liveForecast.daily_series.map((pt) => ({
+        day: pt.day,
+        actual: pt.actual,
+        forecast: pt.forecast,
+        lo: pt.lo,
+        bandSpan:
+          pt.hi !== null && pt.hi !== undefined && pt.lo !== null && pt.lo !== undefined
+            ? Number((pt.hi - pt.lo).toFixed(1))
+            : pt.forecast !== null && pt.forecast !== undefined
+              ? 0
+              : null,
+      }));
+    }
+
     const midForecast = Number(((effectiveU18 + projectedUnits) / 2).toFixed(1));
-    const halfSigma = Number((SIGMA_REM / 2).toFixed(1));
+    const halfSigma = Number((sigmaRem / 2).toFixed(1));
 
     return [
       { day: 0, actual: base.actualDays[0].actual, forecast: null, lo: null, bandSpan: null },
@@ -122,40 +188,46 @@ export default function Headroom({ lang }) {
         day: 30,
         actual: null,
         forecast: projectedUnits,
-        lo: Number((projectedUnits - SIGMA_REM).toFixed(1)),
-        bandSpan: Number((SIGMA_REM * 2).toFixed(1)),
+        lo: Number((projectedUnits - sigmaRem).toFixed(1)),
+        bandSpan: Number((sigmaRem * 2).toFixed(1)),
       },
     ];
-  }, [base, effectiveU18, projectedUnits]);
+  }, [liveForecast, base, effectiveU18, projectedUnits, sigmaRem]);
 
   async function handleMeterSnap(file = null) {
     setMeterSnap((prev) => ({ ...prev, loading: true }));
+    setSnapError(null);
     let result = { meter_reading_kwh: 50051.0, units_used_so_far: 120.0 };
 
     try {
-      const init = file
-        ? (() => {
-            const fd = new FormData();
-            fd.append("file", file);
-            return { method: "POST", body: fd };
-          })()
-        : {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sample: true }),
-          };
+      const data = file
+        ? await readMeterPhoto(file, 49931.0)
+        : await readMeterSample("day18_april", 49931.0);
 
-      const res = await fetch("/api/v1/meter-read", init);
-      if (res.ok) {
-        const data = await res.json();
-        if (
-          typeof data?.meter_reading_kwh === "number" &&
-          typeof data?.units_used_so_far === "number"
-        ) {
-          result = data;
-        }
+      if (data?.is_valid_meter === false) {
+        setSnapError(
+          data.rejection_reason ||
+            "Uploaded photo did not show an electricity meter LCD reading."
+        );
+        setMeterSnap((prev) => ({ ...prev, loading: false }));
+        return;
       }
-    } catch {
+
+      if (typeof data?.meter_reading_kwh === "number") {
+        result = {
+          meter_reading_kwh: data.meter_reading_kwh,
+          units_used_so_far:
+            typeof data.units_used_so_far === "number"
+              ? data.units_used_so_far
+              : Number(Math.max(0, data.meter_reading_kwh - 49931.0).toFixed(1)),
+        };
+      }
+    } catch (err) {
+      if (!isBackendUnreachable(err)) {
+        setSnapError(err?.message || "Invalid meter photo uploaded.");
+        setMeterSnap((prev) => ({ ...prev, loading: false }));
+        return;
+      }
       // Offline fallback to verified 50051.0 kWh / 120.0 u reading
     }
 
@@ -170,6 +242,12 @@ export default function Headroom({ lang }) {
 
   function handleScenarioChange(nextScenario) {
     setScenario(nextScenario);
+    setSnapError(null);
+    setMeterSnap((prev) => ({
+      ...prev,
+      snapped: false,
+      unitsUsed: SCENARIO_BASE[nextScenario].u18,
+    }));
     if (nextScenario === "normal") {
       setHeatwave(false);
     }
@@ -190,7 +268,7 @@ export default function Headroom({ lang }) {
         <div className="bg-white border border-[#DDD5C5] border-l-4 border-l-[#1E2A32] rounded-md p-4">
           <p className="text-xs font-semibold text-[#52606D]">{t.headroom_kpi_projected}</p>
           <p className="font-mono text-2xl font-bold text-[#1E2A32] mt-1">
-            {projectedUnits.toFixed(1)} <span className="text-sm font-medium">± {SIGMA_REM.toFixed(1)} u</span>
+            {projectedUnits.toFixed(1)} <span className="text-sm font-medium">± {sigmaRem.toFixed(1)} u</span>
           </p>
           <p className="font-mono text-xs text-[#52606D] mt-1">
             ~{capPct}% {t.forecast_cap_risk_kpi}
@@ -204,7 +282,7 @@ export default function Headroom({ lang }) {
           <p className="text-xs font-semibold text-[#52606D]">{t.headroom_kpi_cliff_risk}</p>
           <p className="font-mono text-2xl font-bold mt-1">~{cliffPct}%</p>
           <p className="font-mono text-xs text-[#B82925] font-semibold mt-1">
-            {t.headroom_kpi_cliff_sub} +₹{CLIFF_JUMP_INR.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            {t.headroom_kpi_cliff_sub} +₹{cliffJumpInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
           </p>
         </div>
 
@@ -416,6 +494,12 @@ export default function Headroom({ lang }) {
                 </button>
               </div>
 
+              {snapError && (
+                <div className="rounded-md bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-xs font-medium text-[#B82925]">
+                  {snapError}
+                </div>
+              )}
+
               <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2 flex items-center justify-between text-xs">
                 <div>
                   <span className="text-[11px] text-[#52606D] block">
@@ -539,7 +623,9 @@ export default function Headroom({ lang }) {
               {t.forecast_mae_title}
             </h3>
           </div>
-          <span className="font-mono text-[11px] font-semibold text-[#0D7A73]">σ_rem = ±9.0 u</span>
+          <span className="font-mono text-[11px] font-semibold text-[#0D7A73]">
+            σ_rem = ±{sigmaRem.toFixed(1)} u
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -555,12 +641,16 @@ export default function Headroom({ lang }) {
               <tr className="bg-white">
                 <td className="px-4 py-3 font-semibold text-[#1E2A32]">{t.forecast_mae_naive}</td>
                 <td className="px-4 py-3 text-[#52606D]">{t.headroom_mae_note_naive}</td>
-                <td className="px-4 py-3 text-right font-mono font-bold text-[#52606D]">18.4</td>
+                <td className="px-4 py-3 text-right font-mono font-bold text-[#52606D]">
+                  {maeNaive.toFixed(1)}
+                </td>
               </tr>
               <tr className="bg-white">
                 <td className="px-4 py-3 font-semibold text-[#1E2A32]">{t.forecast_mae_linear}</td>
                 <td className="px-4 py-3 text-[#52606D]">{t.headroom_mae_note_linear}</td>
-                <td className="px-4 py-3 text-right font-mono font-bold text-[#B87A14]">11.2</td>
+                <td className="px-4 py-3 text-right font-mono font-bold text-[#B87A14]">
+                  {maeLinear.toFixed(1)}
+                </td>
               </tr>
               <tr className="bg-[#ECFDF5]">
                 <td className="px-4 py-3 font-bold text-[#0D7A73]">
@@ -570,7 +660,9 @@ export default function Headroom({ lang }) {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-[#0D7A73]">{t.headroom_mae_note_ridge}</td>
-                <td className="px-4 py-3 text-right font-mono font-bold text-[#0D7A73]">7.9</td>
+                <td className="px-4 py-3 text-right font-mono font-bold text-[#0D7A73]">
+                  {maeRidge.toFixed(1)}
+                </td>
               </tr>
             </tbody>
           </table>

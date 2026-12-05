@@ -23,6 +23,13 @@ export const STRINGS = {
     tab_xray: "Bill X-Ray",
     tab_forecaster: "Cliff Forecaster",
     tab_creep: "1-Hr Creep Audit",
+    services_heading: "Citizen Electricity Services",
+    tile_xray_title: "Bill X-Ray & Load Audit",
+    tile_xray_sub: "Line-by-Line KERC & kW Check",
+    tile_cliff_title: "200 u Cliff Forecaster",
+    tile_cliff_sub: "Gruha Jyothi Weather Guard",
+    tile_creep_title: "1-Hr Creep Audit",
+    tile_creep_sub: "Standby & Phantom Leakage",
 
     // Karnataka heritage banner
     banner_eyebrow: "Karnataka Civic Utility Instrument",
@@ -260,6 +267,13 @@ export const STRINGS = {
     tab_xray: "ಬಿಲ್ ಎಕ್ಸ್-ರೇ",
     tab_forecaster: "ಕ್ಲಿಫ್ ಮುನ್ಸೂಚನೆ",
     tab_creep: "1-ಗಂಟೆ ಕ್ರೀಪ್ ತಪಾಸಣೆ",
+    services_heading: "ನಾಗರಿಕ ವಿದ್ಯುತ್ ಸೇವೆಗಳು",
+    tile_xray_title: "ಬಿಲ್ ಎಕ್ಸ್-ರೇ ಮತ್ತು ಲೋಡ್ ತಪಾಸಣೆ",
+    tile_xray_sub: "ಸಾಲು-ಸಾಲು KERC ಮತ್ತು kW ಪರಿಶೀಲನೆ",
+    tile_cliff_title: "200 u ಕ್ಲಿಫ್ ಮುನ್ಸೂಚನೆ",
+    tile_cliff_sub: "ಗೃಹ ಜ್ಯೋತಿ ಹವಾಮಾನ ರಕ್ಷಣೆ",
+    tile_creep_title: "1-ಗಂಟೆ ಕ್ರೀಪ್ ತಪಾಸಣೆ",
+    tile_creep_sub: "ಸ್ಟ್ಯಾಂಡ್‌ಬೈ ಮತ್ತು ಗುಪ್ತ ಸೋರಿಕೆ",
 
     // Karnataka heritage banner
     banner_eyebrow: "ಕರ್ನಾಟಕ ನಾಗರಿಕ ವಿದ್ಯುತ್ ಪರಿಶೀಲನಾ ಸಾಧನ",
