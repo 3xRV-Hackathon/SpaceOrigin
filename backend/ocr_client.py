@@ -364,7 +364,7 @@ async def _call_gemini_single(
     mime_type: str,
     system_prompt: str = BESCOM_OCR_SYSTEM_PROMPT,
     user_prompt: str = BESCOM_OCR_USER_PROMPT,
-    timeout_s: float = 15.0,
+    timeout_s: float = 11.0,
 ) -> dict[str, Any]:
     """Call a single Gemini model via google-genai async context manager."""
     client_kwargs: dict[str, Any] = {
