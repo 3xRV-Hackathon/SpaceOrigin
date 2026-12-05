@@ -270,6 +270,16 @@ def _coerce_bool(val: Any) -> bool:
     return False
 
 
+def _coerce_optional_str(val: Any) -> Optional[str]:
+    """Normalize optional date/string values, converting empty or null strings to None."""
+    if val is None:
+        return None
+    cleaned = str(val).strip()
+    if not cleaned or cleaned.lower() in {"null", "none", "na", "n/a", "-"}:
+        return None
+    return cleaned
+
+
 def normalize_extracted_bill(raw: dict[str, Any]) -> ExtractedBill:
     """Normalize raw model JSON into a validated ExtractedBill schema."""
     constant_val = _coerce_float(raw.get("constant"), 1.0)
@@ -293,8 +303,11 @@ def normalize_extracted_bill(raw: dict[str, Any]) -> ExtractedBill:
         "fy25_true_up_tax": _coerce_float(raw.get("fy25_true_up_tax"), 0.0),
         "arrears": _coerce_float(raw.get("arrears"), 0.0),
         "iod_credit": _coerce_float(raw.get("iod_credit"), 0.0),
+        "interest_charged": max(0.0, _coerce_float(raw.get("interest_charged"), 0.0)),
         "printed_net_payable": _coerce_float(raw.get("printed_net_payable"), 0.0),
         "is_estimated_bill": _coerce_bool(raw.get("is_estimated_bill")),
+        "bill_issue_date": _coerce_optional_str(raw.get("bill_issue_date")),
+        "due_date": _coerce_optional_str(raw.get("due_date")),
     }
     bill = ExtractedBill(**normalized)
 
@@ -310,11 +323,36 @@ def normalize_extracted_bill(raw: dict[str, Any]) -> ExtractedBill:
     return bill
 
 
+def normalize_meter_reading(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize raw meter LCD OCR JSON into verified meter_reading_kwh payload."""
+    if "meter_reading_kwh" not in raw or raw.get("meter_reading_kwh") is None:
+        raise ValueError("Missing meter_reading_kwh in meter OCR output")
+
+    raw_val = raw.get("meter_reading_kwh")
+    reading = _coerce_float(raw_val, -1.0)
+    if reading < 0.0:
+        raise ValueError(f"Invalid negative/unreadable meter_reading_kwh: {raw_val!r}")
+
+    raw_text = str(raw.get("raw_display_text") or f"{reading:g} kWh").strip()
+    conf = str(raw.get("confidence") or "MEDIUM").strip().upper()
+    if conf not in {"HIGH", "MEDIUM", "LOW"}:
+        conf = "MEDIUM"
+
+    return {
+        "meter_reading_kwh": round(reading, 3),
+        "raw_display_text": raw_text,
+        "confidence": conf,
+    }
+
+
 def apply_ocr_typo_simulation(bill: ExtractedBill) -> ExtractedBill:
     """Perturb present reading slightly to demonstrate the Checksum Gate in action."""
     if bill.pres_rdg <= 0.0:
         return bill.model_copy(update={"pres_rdg": bill.prev_rdg + bill.billed_units + 3.0})
     return bill.model_copy(update={"pres_rdg": round(bill.pres_rdg + 3.0, 2)})
+
+
+T = TypeVar("T")
 
 
 async def _call_gemini_single(
@@ -324,6 +362,8 @@ async def _call_gemini_single(
     model_name: str,
     image_bytes: bytes,
     mime_type: str,
+    system_prompt: str = BESCOM_OCR_SYSTEM_PROMPT,
+    user_prompt: str = BESCOM_OCR_USER_PROMPT,
     timeout_s: float = 15.0,
 ) -> dict[str, Any]:
     """Call a single Gemini model via google-genai async context manager."""
@@ -336,7 +376,7 @@ async def _call_gemini_single(
 
     part = genai_types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
     config_kwargs: dict[str, Any] = {
-        "system_instruction": BESCOM_OCR_SYSTEM_PROMPT,
+        "system_instruction": system_prompt,
         "temperature": 0.0,
         "response_mime_type": "application/json",
         "max_output_tokens": 2048,
@@ -351,7 +391,7 @@ async def _call_gemini_single(
         async with genai.Client(**client_kwargs).aio as aclient:
             resp = await aclient.models.generate_content(
                 model=model_name,
-                contents=[BESCOM_OCR_USER_PROMPT, part],
+                contents=[user_prompt, part],
                 config=config,
             )
             return resp.text or ""
@@ -364,7 +404,11 @@ async def _try_gemini_cascade(
     image_bytes: bytes,
     mime_type: str,
     steps: list[PipelineStep],
-) -> Optional[tuple[ExtractedBill, str, str]]:
+    *,
+    system_prompt: str = BESCOM_OCR_SYSTEM_PROMPT,
+    user_prompt: str = BESCOM_OCR_USER_PROMPT,
+    normalizer: Callable[[dict[str, Any]], T] = normalize_extracted_bill,  # type: ignore[assignment]
+) -> Optional[tuple[T, str, str]]:
     """Layer 1: Try all configured Gemini keys and model cascade."""
     keys = _get_gemini_keys()
     for key_idx, key in enumerate(keys):
@@ -384,8 +428,10 @@ async def _try_gemini_cascade(
                         model_name=model_name,
                         image_bytes=image_bytes,
                         mime_type=mime_type,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
                     )
-                    bill = normalize_extracted_bill(raw_dict)
+                    parsed_obj = normalizer(raw_dict)
                     latency = round((time.perf_counter() - t0) * 1000.0, 1)
                     steps.append(
                         PipelineStep(
@@ -396,7 +442,7 @@ async def _try_gemini_cascade(
                             latency_ms=latency,
                         )
                     )
-                    return bill, "gemini", model_name
+                    return parsed_obj, "gemini", model_name
                 except genai_errors.APIError as exc:
                     latency = round((time.perf_counter() - t0) * 1000.0, 1)
                     code = getattr(exc, "code", None)
@@ -441,8 +487,11 @@ async def _call_openai_compat_vision(
     timeout_s: float,
     extra_headers: Optional[dict[str, str]] = None,
     extra_body: Optional[dict[str, Any]] = None,
+    system_prompt: str = BESCOM_OCR_SYSTEM_PROMPT,
+    user_prompt: str = BESCOM_OCR_USER_PROMPT,
+    normalizer: Callable[[dict[str, Any]], T] = normalize_extracted_bill,  # type: ignore[assignment]
     steps: list[PipelineStep],
-) -> Optional[tuple[ExtractedBill, str, str]]:
+) -> Optional[tuple[T, str, str]]:
     """Call an OpenAI-compatible vision endpoint (Groq, NVIDIA NIM, OpenRouter)."""
     b64 = base64.b64encode(image_bytes).decode("ascii")
     data_uri = f"data:{mime_type};base64,{b64}"
@@ -459,11 +508,11 @@ async def _call_openai_compat_vision(
         "temperature": 0.0,
         "max_tokens": 4096,
         "messages": [
-            {"role": "system", "content": BESCOM_OCR_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": BESCOM_OCR_USER_PROMPT},
+                    {"type": "text", "text": user_prompt},
                     {"type": "image_url", "image_url": {"url": data_uri}},
                 ],
             },
@@ -492,7 +541,7 @@ async def _call_openai_compat_vision(
                 if isinstance(chunk, dict)
             )
         raw_dict = _extract_json_block(str(content))
-        bill = normalize_extracted_bill(raw_dict)
+        parsed_obj = normalizer(raw_dict)
         used_model = str(body.get("model") or model_name)
         latency = round((time.perf_counter() - t0) * 1000.0, 1)
         steps.append(
@@ -504,7 +553,7 @@ async def _call_openai_compat_vision(
                 latency_ms=latency,
             )
         )
-        return bill, provider_name, used_model
+        return parsed_obj, provider_name, used_model
     except Exception as exc:
         latency = round((time.perf_counter() - t0) * 1000.0, 1)
         detail = f"{type(exc).__name__}: {str(exc)[:140]}"
@@ -523,30 +572,30 @@ async def _call_openai_compat_vision(
         return None
 
 
-async def extract_bill_from_image(
+async def _run_vision_cascade(
+    *,
     image_bytes: bytes,
-    mime_type: str = "image/jpeg",
-    simulate_ocr_typo: bool = False,
+    mime_type: str,
+    cache_key: str,
+    system_prompt: str,
+    user_prompt: str,
+    normalizer: Callable[[dict[str, Any]], T],
+    serializer: Callable[[T], dict[str, Any]],
     db_path: Optional[str | Path] = None,
-) -> tuple[dict[str, Any], str, str, bool, float, list[PipelineStep]]:
-    """Run the 5-layer OCR cascade with SHA-256 SQLite caching.
-
-    Returns:
-        (extracted_dict, provider_used, model_used, cache_hit, latency_ms, pipeline_steps)
-    """
+) -> tuple[T, str, str, bool, float, list[PipelineStep]]:
+    """Execute the shared 5-layer OCR cascade for either BESCOM bills or meter LCDs."""
     if not image_bytes:
         raise ValueError("Uploaded image is empty")
 
     start_total = time.perf_counter()
     steps: list[PipelineStep] = []
-    sha256 = hashlib.sha256(image_bytes).hexdigest()
 
     # Layer 0: SQLite SHA-256 Cache
     t_cache = time.perf_counter()
-    cached = database.get_ocr_cache(sha256, db_path=db_path)
+    cached = database.get_ocr_cache(cache_key, db_path=db_path)
     if cached is not None:
         try:
-            bill = normalize_extracted_bill(cached["raw_json"])
+            parsed_obj = normalizer(cached["raw_json"])
             cache_lat = round((time.perf_counter() - t_cache) * 1000.0, 1)
             steps.append(
                 PipelineStep(
@@ -555,14 +604,12 @@ async def extract_bill_from_image(
                     model=cached["model"],
                     status="hit",
                     latency_ms=cache_lat,
-                    detail=f"sha256={sha256[:12]}... (cached from {cached['provider']})",
+                    detail=f"key={cache_key[:18]}... (cached from {cached['provider']})",
                 )
             )
-            if simulate_ocr_typo:
-                bill = apply_ocr_typo_simulation(bill)
             total_lat = round((time.perf_counter() - start_total) * 1000.0, 1)
             return (
-                bill.model_dump(),
+                parsed_obj,
                 "sqlite_cache",
                 str(cached["model"]),
                 True,
@@ -570,7 +617,7 @@ async def extract_bill_from_image(
                 steps,
             )
         except Exception as exc:
-            logger.warning("Ignoring invalid cached OCR row for %s: %s", sha256[:12], exc)
+            logger.warning("Ignoring invalid cached OCR row for %s: %s", cache_key[:18], exc)
 
     steps.append(
         PipelineStep(
@@ -579,7 +626,7 @@ async def extract_bill_from_image(
             model="sha256",
             status="miss",
             latency_ms=round((time.perf_counter() - t_cache) * 1000.0, 1),
-            detail=f"sha256={sha256[:12]}...",
+            detail=f"key={cache_key[:18]}...",
         )
     )
 
@@ -591,7 +638,7 @@ async def extract_bill_from_image(
                 model="offline_demo_mode",
                 status="blocked_cloud",
                 latency_ms=0.0,
-                detail="OFFLINE_DEMO_MODE=true; use /api/v1/extract-sample/{sample_id}",
+                detail="OFFLINE_DEMO_MODE=true; use sample preset endpoints",
             )
         )
         raise OCRProvidersExhaustedError(
@@ -599,11 +646,18 @@ async def extract_bill_from_image(
             steps,
         )
 
-    result: Optional[tuple[ExtractedBill, str, str]] = None
+    result: Optional[tuple[T, str, str]] = None
 
     # Layer 1: Google Gemini Cascade
     if _get_gemini_keys():
-        result = await _try_gemini_cascade(image_bytes, mime_type, steps)
+        result = await _try_gemini_cascade(
+            image_bytes,
+            mime_type,
+            steps,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            normalizer=normalizer,
+        )
 
     # Layer 2: GroqCloud Vision
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
@@ -617,6 +671,9 @@ async def extract_bill_from_image(
             image_bytes=image_bytes,
             mime_type=mime_type,
             timeout_s=20.0,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            normalizer=normalizer,
             steps=steps,
         )
 
@@ -633,6 +690,9 @@ async def extract_bill_from_image(
             mime_type=mime_type,
             timeout_s=25.0,
             extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            normalizer=normalizer,
             steps=steps,
         )
 
@@ -653,6 +713,9 @@ async def extract_bill_from_image(
                 "X-Title": "VidyuGuard BLR",
             },
             extra_body={"reasoning": {"effort": "none"}},
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            normalizer=normalizer,
             steps=steps,
         )
 
@@ -662,21 +725,60 @@ async def extract_bill_from_image(
             steps,
         )
 
-    bill, provider_used, model_used = result
-    # Cache the clean verbatim extraction so repeat uploads cost 0 API calls
+    parsed_obj, provider_used, model_used = result
     database.set_ocr_cache(
-        sha256=sha256,
+        sha256=cache_key,
         provider=provider_used,
         model=model_used,
-        raw_json=bill.model_dump(),
+        raw_json=serializer(parsed_obj),
         db_path=db_path,
     )
 
+    total_lat = round((time.perf_counter() - start_total) * 1000.0, 1)
+    return parsed_obj, provider_used, model_used, False, total_lat, steps
+
+
+async def extract_bill_from_image(
+    image_bytes: bytes,
+    mime_type: str = "image/jpeg",
+    simulate_ocr_typo: bool = False,
+    db_path: Optional[str | Path] = None,
+) -> tuple[dict[str, Any], str, str, bool, float, list[PipelineStep]]:
+    """Run the 5-layer OCR cascade for BESCOM bills with SHA-256 SQLite caching."""
+    sha256 = hashlib.sha256(image_bytes).hexdigest()
+    bill, provider_used, model_used, cache_hit, total_lat, steps = await _run_vision_cascade(
+        image_bytes=image_bytes,
+        mime_type=mime_type,
+        cache_key=sha256,
+        system_prompt=BESCOM_OCR_SYSTEM_PROMPT,
+        user_prompt=BESCOM_OCR_USER_PROMPT,
+        normalizer=normalize_extracted_bill,
+        serializer=lambda b: b.model_dump(),
+        db_path=db_path,
+    )
     if simulate_ocr_typo:
         bill = apply_ocr_typo_simulation(bill)
+    return bill.model_dump(), provider_used, model_used, cache_hit, total_lat, steps
 
-    total_lat = round((time.perf_counter() - start_total) * 1000.0, 1)
-    return bill.model_dump(), provider_used, model_used, False, total_lat, steps
+
+async def extract_meter_reading_with_fallback(
+    image_bytes: bytes,
+    mime_type: str = "image/jpeg",
+    db_path: Optional[str | Path] = None,
+) -> tuple[dict[str, Any], str, str, bool, int, list[PipelineStep]]:
+    """Run the 5-layer OCR cascade for BESCOM meter LCD photos under 'meter:' cache namespace."""
+    sha256 = hashlib.sha256(image_bytes).hexdigest()
+    meter_data, provider_used, model_used, cache_hit, total_lat, steps = await _run_vision_cascade(
+        image_bytes=image_bytes,
+        mime_type=mime_type,
+        cache_key=f"meter:{sha256}",
+        system_prompt=METER_OCR_PROMPT,
+        user_prompt=METER_OCR_USER_PROMPT,
+        normalizer=normalize_meter_reading,
+        serializer=lambda d: d,
+        db_path=db_path,
+    )
+    return meter_data, provider_used, model_used, cache_hit, int(round(total_lat)), steps
 
 
 async def _ping_gemini(key: str, label: str) -> dict[str, Any]:

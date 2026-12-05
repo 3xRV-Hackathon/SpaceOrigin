@@ -25,8 +25,11 @@ class ExtractedBill(BaseModel):
     fy25_true_up_tax: float = Field(default=0.0)
     arrears: float = Field(default=0.0)
     iod_credit: float = Field(default=0.0)
+    interest_charged: float = Field(default=0.0)
     printed_net_payable: float = Field(default=0.0)
     is_estimated_bill: bool = False
+    bill_issue_date: Optional[str] = None
+    due_date: Optional[str] = None
 
 
 class ChecksumResult(BaseModel):
@@ -90,6 +93,20 @@ class AnomalyCard(BaseModel):
     aee_copy_text: Optional[str] = None
 
 
+class DueDateCompliance(BaseModel):
+    """KERC June 1, 2026 15-Clear-Day Due-Date compliance evaluation."""
+
+    status: Literal["COMPLIANT", "SHORT_WINDOW", "ISSUED_AFTER_DUE", "UNKNOWN"]
+    bill_issue_date: Optional[str] = None
+    printed_due_date: Optional[str] = None
+    lawful_min_due_date: Optional[str] = None
+    payment_window_days: Optional[int] = None
+    issue_delay_days: int = 0
+    violation: bool = False
+    contestable_interest_inr: float = 0.0
+    explanation: str = ""
+
+
 class AuditResponse(BaseModel):
     """Response from POST /api/v1/audit."""
 
@@ -102,6 +119,25 @@ class AuditResponse(BaseModel):
     waterfall: list[WaterfallItem] = Field(default_factory=list)
     load_rightsizing: LoadRightsizing
     anomaly_card: AnomalyCard
+    due_date_audit: DueDateCompliance = Field(
+        default_factory=lambda: DueDateCompliance(
+            status="UNKNOWN",
+            explanation="Issue or due date not provided; KERC 15-clear-day check skipped.",
+        )
+    )
+
+
+class MeterReadResponse(BaseModel):
+    """Response from POST /api/v1/meter-read and /api/v1/meter-read-sample/{sample_id}."""
+
+    cache_hit: bool
+    provider_used: str
+    model_used: str
+    latency_ms: int
+    meter_reading_kwh: float
+    raw_display_text: str
+    confidence: Literal["HIGH", "MEDIUM", "LOW"]
+    units_used_so_far: Optional[float] = None
 
 
 class ForecastRequest(BaseModel):

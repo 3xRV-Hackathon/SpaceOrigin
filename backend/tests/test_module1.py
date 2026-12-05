@@ -207,6 +207,19 @@ def test_schemas_match_part5_locked_contracts() -> None:
     )
     assert len(weather.daily_tmax_16d) == 16
 
+    meter_read = schemas.MeterReadResponse(
+        cache_hit=False,
+        provider_used="gemini",
+        model_used="gemini-3.8-flash",
+        latency_ms=840,
+        meter_reading_kwh=50051.0,
+        raw_display_text="050051.0 kWh",
+        confidence="HIGH",
+        units_used_so_far=120.0,
+    )
+    assert meter_read.units_used_so_far == 120.0
+    assert audit_valid.due_date_audit.status == "UNKNOWN"
+
 
 def test_schema_validation_rejects_invalid_inputs() -> None:
     with pytest.raises(ValidationError):

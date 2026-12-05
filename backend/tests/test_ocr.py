@@ -263,3 +263,83 @@ def test_openai_compat_retries_without_extra_body_on_400(
     assert "reasoning" in seen_payloads[0]
     assert "reasoning" not in seen_payloads[1]
     assert res[2] == "free-vision-fallback"
+
+
+def test_meter_lcd_ocr_and_cache_namespace_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_file = tmp_path / "meter_cache_test.db"
+    database.init_db(db_file)
+
+    monkeypatch.setenv("GEMINI_API_KEY_PRIMARY", "AIzaFakeMeterKey123")
+    monkeypatch.delenv("GEMINI_API_KEY_BACKUP", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("OFFLINE_DEMO_MODE", "false")
+
+    calls = {"bill": 0, "meter": 0}
+
+    async def fake_gemini_single(**kwargs: Any) -> dict[str, Any]:
+        if kwargs.get("system_prompt") == ocr_client.METER_OCR_PROMPT:
+            calls["meter"] += 1
+            return {
+                "meter_reading_kwh": 50051.0,
+                "raw_display_text": "050051.0 kWh",
+                "confidence": "HIGH",
+            }
+        calls["bill"] += 1
+        return dict(SAMPLE_EXTRACTED_RAW)
+
+    monkeypatch.setattr(ocr_client, "_call_gemini_single", fake_gemini_single)
+
+    same_bytes = b"identical-image-bytes-for-namespace-test"
+
+    # First: extract as meter photo -> cached under "meter:<sha256>"
+    m1, prov1, mod1, hit1, lat1, _ = asyncio.run(
+        ocr_client.extract_meter_reading_with_fallback(same_bytes, db_path=db_file)
+    )
+    assert hit1 is False
+    assert prov1 == "gemini"
+    assert mod1 == "gemini-4-hydrogen"
+    assert isinstance(lat1, int)
+    assert m1 == {
+        "meter_reading_kwh": 50051.0,
+        "raw_display_text": "050051.0 kWh",
+        "confidence": "HIGH",
+    }
+
+    # Repeat meter call -> hits "meter:<sha256>" cache (0 API calls)
+    m2, prov2, _, hit2, _, _ = asyncio.run(
+        ocr_client.extract_meter_reading_with_fallback(same_bytes, db_path=db_file)
+    )
+    assert hit2 is True
+    assert prov2 == "sqlite_cache"
+    assert m2["meter_reading_kwh"] == 50051.0
+    assert calls["meter"] == 1
+
+    # Extracting the same bytes as a BESCOM bill must NOT collide with meter cache
+    b1, prov_b, _, hit_b, _, _ = asyncio.run(
+        ocr_client.extract_bill_from_image(same_bytes, db_path=db_file)
+    )
+    assert hit_b is False
+    assert prov_b == "gemini"
+    assert b1["printed_net_payable"] == 768.0
+    assert calls["bill"] == 1
+
+
+def test_normalize_meter_reading_validation() -> None:
+    norm = ocr_client.normalize_meter_reading(
+        {"meter_reading_kwh": "49,931.35 kWh", "raw_display_text": "49931.35", "confidence": "high"}
+    )
+    assert norm == {
+        "meter_reading_kwh": 49931.35,
+        "raw_display_text": "49931.35",
+        "confidence": "HIGH",
+    }
+
+    with pytest.raises(ValueError):
+        ocr_client.normalize_meter_reading({"raw_display_text": "ERR"})
+
+    with pytest.raises(ValueError):
+        ocr_client.normalize_meter_reading({"meter_reading_kwh": -5.0})

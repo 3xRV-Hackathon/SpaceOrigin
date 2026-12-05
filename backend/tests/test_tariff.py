@@ -34,7 +34,10 @@ def _make_bill(
     fy25_true_up_tax: float = 0.0,
     arrears: float = 0.0,
     iod_credit: float = 0.0,
+    interest_charged: float = 0.0,
     is_estimated_bill: bool = False,
+    bill_issue_date: str | None = None,
+    due_date: str | None = None,
     pres_rdg: float | None = None,
     prev_rdg: float = 10000.0,
     printed_tax: float | None = None,
@@ -69,8 +72,11 @@ def _make_bill(
         fy25_true_up_tax=fy25_true_up_tax,
         arrears=arrears,
         iod_credit=iod_credit,
+        interest_charged=interest_charged,
         printed_net_payable=printed_net_payable,
         is_estimated_bill=is_estimated_bill,
+        bill_issue_date=bill_issue_date,
+        due_date=due_date,
     )
 
 
@@ -329,3 +335,77 @@ def test_creep_audit_elevated_preset() -> None:
     assert res.monthly_phantom_units == 252.0
     assert res.monthly_cost_inr == 1731.74
     assert res.severity == "ELEVATED"
+
+
+def test_t16_late_issued_bill_after_due_date_unlocks_kerc_aee_card() -> None:
+    bill = _make_bill(
+        sanc_load_kw=2.0,
+        billed_units=140.0,
+        gj_eligible_units=0.0,
+        fppca_rate=0.20,
+        cycle_days=30,
+        prev_rdg=10000.0,
+        pres_rdg=10140.0,
+        interest_charged=42.50,
+        printed_net_payable=1305.00,
+        bill_issue_date="2026-11-18",
+        due_date="2026-11-15",
+    )
+    res = audit_bescom_bill(bill)
+    assert res.status == "FLAGGED"
+    assert res.reconciled_total == 1304.58
+    assert res.delta_rupees == 0.42
+    assert res.due_date_audit.status == "ISSUED_AFTER_DUE"
+    assert res.due_date_audit.payment_window_days == -3
+    assert res.due_date_audit.lawful_min_due_date == "2026-12-03"
+    assert res.due_date_audit.violation is True
+    assert res.due_date_audit.contestable_interest_inr == 42.50
+    assert res.anomaly_card.unlocked is True
+    assert "June 1, 2026" in (res.anomaly_card.aee_copy_text or "")
+    assert "2026-12-03" in (res.anomaly_card.aee_copy_text or "")
+    assert "42.50" in (res.anomaly_card.aee_copy_text or "")
+
+
+def test_t17_short_6_day_payment_window_unlocks_kerc_aee_card() -> None:
+    bill = _make_bill(
+        sanc_load_kw=2.0,
+        billed_units=50.0,
+        gj_eligible_units=0.0,
+        fppca_rate=0.20,
+        cycle_days=30,
+        printed_net_payable=644.00,
+        bill_issue_date="2026-11-18",
+        due_date="2026-11-24",
+    )
+    res = audit_bescom_bill(bill)
+    assert res.status == "FLAGGED"
+    assert res.due_date_audit.status == "SHORT_WINDOW"
+    assert res.due_date_audit.payment_window_days == 6
+    assert res.due_date_audit.lawful_min_due_date == "2026-12-03"
+    assert res.due_date_audit.violation is True
+    assert res.anomaly_card.unlocked is True
+    assert "June 1, 2026" in (res.anomaly_card.aee_copy_text or "")
+
+
+def test_t18_compliant_15_clear_days_keeps_valid_bill_clean() -> None:
+    bill = _make_bill(
+        sanc_load_kw=3.0,
+        billed_units=7.0,
+        gj_eligible_units=0.0,
+        fppca_rate=0.20,
+        cycle_days=31,
+        recorded_md_kw=1.0,
+        prev_rdg=49924.0,
+        pres_rdg=49931.0,
+        fy25_true_up_ec=247.33,
+        fy25_true_up_tax=22.26,
+        printed_net_payable=768.00,
+        bill_issue_date="2026-11-13",
+        due_date="2026-11-28",
+    )
+    res = audit_bescom_bill(bill)
+    assert res.status == "VALID"
+    assert res.due_date_audit.status == "COMPLIANT"
+    assert res.due_date_audit.payment_window_days == 15
+    assert res.due_date_audit.violation is False
+    assert res.anomaly_card.unlocked is False

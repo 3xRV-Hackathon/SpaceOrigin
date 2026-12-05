@@ -67,5 +67,19 @@
   - Cold call -> `gemini / gemini-4-hydrogen`, `cache_hit=False`, `9150.2 ms`, `pres_rdg=14000.0`, `printed_net_payable=335.0`.
   - Repeat call -> `sqlite_cache / gemini-4-hydrogen`, `cache_hit=True`, `1.6 ms`, 0 cloud API calls.
 
+---
+
+## Module 3+ Add-Ons — Meter LCD Photo OCR & KERC June 1, 2026 15-Clear-Day Due-Date Guard
+**Status:** Verified & Passing (`32/32` total across `backend/tests`)
+
+### Files Updated
+- `backend/schemas.py` — Added `bill_issue_date`, `due_date`, `interest_charged` to `ExtractedBill`; added `DueDateCompliance` + `due_date_audit` to `AuditResponse`; added `MeterReadResponse`.
+- `backend/tariff_engine.py` — Added `check_due_date_compliance()` enforcing KERC's May 2026 (eff. June 1, 2026) 15-clear-day payment-window mandate (`ISSUED_AFTER_DUE`, `SHORT_WINDOW`, `COMPLIANT`, `UNKNOWN`), added `interest_charged` to `reconciled_total`, and updated `_build_aee_copy_text()` to cite KERC's June 1, 2026 order + corrected lawful due date + interest-waiver request.
+- `backend/ocr_client.py` — Refactored shared `_run_vision_cascade()` helper, updated `BESCOM_OCR_SYSTEM_PROMPT` & `normalize_extracted_bill()` for `bill_issue_date`, `due_date`, and `interest_charged`, and added `METER_OCR_PROMPT`, `normalize_meter_reading()`, and `extract_meter_reading_with_fallback()` using `"meter:" + sha256` SQLite cache namespace isolation.
+- `backend/tests/test_tariff.py` — Added `T16` (`ISSUED_AFTER_DUE`, `-3` days, `₹42.50` contestable interest), `T17` (`SHORT_WINDOW`, `6` days), and `T18` (`COMPLIANT`, `15` clear days).
+- `backend/tests/test_ocr.py` & `backend/tests/test_module1.py` — Added Meter LCD OCR + cache namespace isolation tests and `MeterReadResponse` / `DueDateCompliance` schema checks.
+- *(Note: `POST /api/v1/meter-read`, `POST /api/v1/meter-read-sample/{sample_id}`, and `late_issued_post_due` demo fixture will be wired into `main.py` and `demo_fixtures.py` in Module 5.)*
+
+
 
 
