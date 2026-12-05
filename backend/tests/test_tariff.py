@@ -409,3 +409,108 @@ def test_t18_compliant_15_clear_days_keeps_valid_bill_clean() -> None:
     assert res.due_date_audit.payment_window_days == 15
     assert res.due_date_audit.violation is False
     assert res.anomaly_card.unlocked is False
+
+
+def test_t19_line_items_and_responsibility_on_nov_2026_slip() -> None:
+    bill = _make_bill(
+        sanc_load_kw=3.0,
+        billed_units=7.0,
+        gj_eligible_units=0.0,
+        fppca_rate=0.20,
+        cycle_days=31,
+        recorded_md_kw=1.0,
+        prev_rdg=49924.0,
+        pres_rdg=49931.0,
+        fy25_true_up_ec=247.33,
+        fy25_true_up_tax=22.26,
+        printed_net_payable=768.00,
+        bill_issue_date="2026-11-13",
+        due_date="2026-11-28",
+    )
+    res = audit_bescom_bill(bill)
+    codes = [item.code for item in res.line_items]
+    assert codes == [
+        "meter_units",
+        "fixed_charge",
+        "energy_charge",
+        "fppca",
+        "pg_surcharge",
+        "electricity_tax",
+        "gj_subsidy",
+        "fy25_true_up",
+        "arrears",
+        "iod_credit",
+        "due_window",
+        "net_reconciliation",
+    ]
+    assert all(item.meaning_en and item.meaning_kn for item in res.line_items)
+    by_code = {item.code: item for item in res.line_items}
+    assert by_code["fixed_charge"].expected_amount == 450.00
+    assert by_code["fixed_charge"].status == "ACTION_USER"
+    assert by_code["electricity_tax"].expected_amount == 3.65
+    assert by_code["electricity_tax"].status == "OK"
+    assert by_code["fy25_true_up"].expected_amount == 269.59
+    assert by_code["fy25_true_up"].owner == "KERC_POLICY"
+
+    assert res.responsibility.primary_owner == "YOUR_SIDE"
+    assert res.responsibility.bescom_issues == []
+    assert len(res.responsibility.user_side_actions) == 1
+    assert res.responsibility.user_side_actions[0].impact_inr == 3600.0
+    assert any(n.impact_inr == 269.59 for n in res.responsibility.kerc_policy_notes)
+
+
+def test_t20_mixed_responsibility_bescom_and_user() -> None:
+    bill = _make_bill(
+        sanc_load_kw=3.0,
+        billed_units=50.0,
+        gj_eligible_units=0.0,
+        fppca_rate=0.20,
+        cycle_days=30,
+        recorded_md_kw=1.0,
+        printed_net_payable=1200.00,
+    )
+    res = audit_bescom_bill(bill)
+    assert res.status == "FLAGGED"
+    assert res.responsibility.primary_owner == "MIXED"
+    assert len(res.responsibility.bescom_issues) == 1
+    assert len(res.responsibility.user_side_actions) == 1
+    by_code = {item.code: item for item in res.line_items}
+    assert by_code["net_reconciliation"].status == "ERROR_BESCOM"
+    assert by_code["fixed_charge"].status == "ACTION_USER"
+
+
+def test_t21_normal_cycle_201u_cliff_routes_to_your_side() -> None:
+    bill = _make_bill(
+        sanc_load_kw=2.0,
+        billed_units=201.0,
+        gj_eligible_units=150.0,
+        fppca_rate=0.38,
+        cycle_days=30,
+        recorded_md_kw=1.6,
+        printed_net_payable=1717.00,
+    )
+    res = audit_bescom_bill(bill)
+    assert res.status == "VALID"
+    assert res.responsibility.primary_owner == "YOUR_SIDE"
+    assert res.responsibility.bescom_issues == []
+    assert any(a.impact_inr == 1371.90 for a in res.responsibility.user_side_actions)
+
+
+def test_t22_iod_credit_with_optimal_load_routes_to_kerc_policy_valid() -> None:
+    bill = _make_bill(
+        sanc_load_kw=3.0,
+        billed_units=10.0,
+        gj_eligible_units=0.0,
+        fppca_rate=0.20,
+        recorded_md_kw=2.6,
+        iod_credit=-3500.00,
+        printed_net_payable=-2981.00,
+        bill_issue_date="2026-11-13",
+        due_date="2026-11-28",
+    )
+    res = audit_bescom_bill(bill)
+    assert res.status == "VALID"
+    assert res.responsibility.primary_owner == "KERC_POLICY_VALID"
+    assert res.responsibility.bescom_issues == []
+    assert res.responsibility.user_side_actions == []
+    assert any(n.impact_inr == 3500.0 for n in res.responsibility.kerc_policy_notes)

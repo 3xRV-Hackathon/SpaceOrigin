@@ -74,6 +74,9 @@ def test_all_five_bill_samples_and_audit_flow(isolated_client: TestClient) -> No
     assert audit_valid["reconciled_total"] == 767.69
     assert audit_valid["due_date_audit"]["status"] == "COMPLIANT"
     assert audit_valid["anomaly_card"]["unlocked"] is False
+    assert len(audit_valid["line_items"]) == 12
+    assert audit_valid["responsibility"]["primary_owner"] == "YOUR_SIDE"
+    assert len(audit_valid["responsibility"]["kerc_policy_notes"]) >= 1
 
     # 2. Nov 2026 OCR typo caught -> 1-tap fix -> VALID
     ext_typo = isolated_client.post("/api/v1/extract-sample/nov_2026_typo").json()
@@ -106,6 +109,11 @@ def test_all_five_bill_samples_and_audit_flow(isolated_client: TestClient) -> No
     assert audit_late["due_date_audit"]["contestable_interest_inr"] == 42.50
     assert audit_late["anomaly_card"]["unlocked"] is True
     assert "June 1, 2026" in audit_late["anomaly_card"]["aee_copy_text"]
+    assert audit_late["responsibility"]["primary_owner"] == "BESCOM_ISSUE"
+    assert any(
+        item["code"] == "due_window" and item["status"] == "ERROR_BESCOM"
+        for item in audit_late["line_items"]
+    )
 
     # Unknown sample -> clean 404
     missing = isolated_client.post("/api/v1/extract-sample/unknown_id")

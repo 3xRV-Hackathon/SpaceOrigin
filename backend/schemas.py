@@ -107,6 +107,45 @@ class DueDateCompliance(BaseModel):
     explanation: str = ""
 
 
+class BillLineItem(BaseModel):
+    """Single explained line item in the BESCOM LT-1 bill ledger."""
+
+    code: str
+    label_en: str
+    label_kn: str
+    formula_shown: str
+    expected_amount: float
+    printed_amount: Optional[float] = None
+    diff_amount: float = 0.0
+    status: Literal["OK", "ERROR_BESCOM", "ACTION_USER", "POLICY_INFO"]
+    owner: Literal["BESCOM", "USER", "KERC_POLICY", "OK"]
+    meaning_en: str
+    meaning_kn: str
+
+
+class ResponsibilityItem(BaseModel):
+    """Actionable responsibility bullet for BESCOM, User, or KERC Policy."""
+
+    title_en: str
+    title_kn: str
+    detail_en: str
+    detail_kn: str
+    impact_inr: Optional[float] = None
+    action_en: str
+    action_kn: str
+
+
+class ResponsibilitySummary(BaseModel):
+    """3-way responsibility router separating BESCOM errors, user savings, and KERC policy."""
+
+    primary_owner: Literal["BESCOM_ISSUE", "YOUR_SIDE", "KERC_POLICY_VALID", "MIXED"]
+    headline_en: str
+    headline_kn: str
+    bescom_issues: list[ResponsibilityItem] = Field(default_factory=list)
+    user_side_actions: list[ResponsibilityItem] = Field(default_factory=list)
+    kerc_policy_notes: list[ResponsibilityItem] = Field(default_factory=list)
+
+
 class AuditResponse(BaseModel):
     """Response from POST /api/v1/audit."""
 
@@ -123,6 +162,14 @@ class AuditResponse(BaseModel):
         default_factory=lambda: DueDateCompliance(
             status="UNKNOWN",
             explanation="Issue or due date not provided; KERC 15-clear-day check skipped.",
+        )
+    )
+    line_items: list[BillLineItem] = Field(default_factory=list)
+    responsibility: ResponsibilitySummary = Field(
+        default_factory=lambda: ResponsibilitySummary(
+            primary_owner="KERC_POLICY_VALID",
+            headline_en="Bill verified.",
+            headline_kn="ಬಿಲ್ ಪರಿಶೀಲಿಸಲಾಗಿದೆ.",
         )
     )
 

@@ -118,6 +118,19 @@
 ### Verification Results
 - `pytest backend\tests -v` -> `41 passed in 1.05s`.
 - Live `uvicorn` HTTP probe on `http://127.0.0.1:8000`: `/api/v1/health` (`200`), `/api/v1/weather/bengaluru` (`200`, `open-meteo`, 16 days), `/api/v1/extract-sample/nov_2026_typo` (`checksum.passed=False`), `/api/v1/extract-sample/late_issued_post_due` -> `/api/v1/audit` (`FLAGGED`, `ISSUED_AFTER_DUE`, `lawful_min_due_date=2026-12-03`), `/api/v1/forecast` (`207.4 ± 8.5 u`, `cliff_prob=0.81`), `/api/v1/creep` (`ELEVATED`, `1731.74`), `/api/v1/meter-read-sample/day18_april` (`50051.0 kWh`, `120.0` used), and `/docs` (`200`).
+- Live `uvicorn --reload` stress test: verified WatchFiles does not reload-loop on SQLite WAL writes, tuned Gemini per-model `timeout_s=11.0` in `ocr_client.py` for faster failover, and verified real `.webp` multipart `POST /api/v1/extract` (`200`, `sqlite_cache`, `1.0 ms`, `checksum_passed=True`) -> `POST /api/v1/audit` (`200`, `FLAGGED`, `SHORT_WINDOW`, `unlocked=True`).
+
+---
+
+## Module 5+ Add-On — Line-by-Line Bill Explainer & 3-Way Responsibility Router
+**Status:** Verified & Passing (`45/45` total across `backend/tests`)
+
+### Files Updated
+- `backend/schemas.py` — Added `BillLineItem`, `ResponsibilityItem`, `ResponsibilitySummary`, and attached `line_items` + `responsibility` to `AuditResponse` (preserving all prior keys).
+- `backend/tariff_engine.py` — Added `_build_line_items()` (12 bilingual EN/KN ledger lines covering meter units, fixed load, EC, FPPCA, P&G, 9% EC-only tax, GJ subsidy, FY25 true-up, arrears, IOD credit, payment window, and net reconciliation, highlighting offending lines with `ERROR_BESCOM` or user savings with `ACTION_USER`) and `_build_responsibility()` (`BESCOM_ISSUE`, `YOUR_SIDE`, `KERC_POLICY_VALID`, `MIXED`).
+- `backend/tests/test_tariff.py` & `backend/tests/test_api.py` — Added `T19`–`T22` verifying the Nov 2026 ledger/router (`YOUR_SIDE`, `₹3,600` savings, `₹269.59` KERC policy), `MIXED`, 201u normal-cycle `YOUR_SIDE`, `KERC_POLICY_VALID`, and live FastAPI `/audit` assertions.
+
+
 
 
 
