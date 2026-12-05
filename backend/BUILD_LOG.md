@@ -44,4 +44,28 @@
 - `pytest backend\tests\test_tariff.py -v` -> `16 passed`.
 - `pytest backend\tests -v` -> `21 passed`.
 
+---
+
+## Module 3 — 5-Layer Vision/OCR Failover Client (`ocr_client.py`)
+**Status:** Verified & Passing (`6/6` tests in `test_ocr.py`, `27/27` total across `backend/tests`, live-verified across Gemini, Groq, NVIDIA NIM, and OpenRouter)
+
+### Files Created
+- `backend/ocr_client.py` — 5-layer vision OCR cascade (`SHA-256 SQLite cache -> Gemini cascade -> Groq qwen/qwen3.8-27b -> NVIDIA nvidia/nemotron-3.5-super-vl-120b-a12b -> OpenRouter openrouter/free`), `get_configured_providers()`, `test_all_providers_health()`, balanced JSON extractor `_extract_json_block()`, and schema normalizer `normalize_extracted_bill()`.
+- `backend/tests/test_ocr.py` — Unit tests for markdown/brace JSON extraction, noisy-string coercion + all-zero rejection, SHA-256 cache hits + non-destructive typo simulation, `AQ.` Vertex Express -> AI Studio fallback + multi-layer failover, `OFFLINE_DEMO_MODE` gating, and automatic HTTP 400 retry without `extra_body`.
+
+### Engineering Fixes Found & Resolved During Live Testing
+1. **Gemini minimum deadline (`400 INVALID_ARGUMENT`):** `_ping_gemini()` initially used `HttpOptions(timeout=8000)`, which Gemini rejects because its minimum allowed deadline is `10s`; raised to `12000 ms` (`test_all_providers_health()` now reports `ok: true` across all 5 configured keys).
+2. **`AQ.` key mode fallback (`403 PERMISSION_DENIED` on Vertex Express):** Removed early exit on non-401/403 Vertex errors so `AQ.` keys cleanly try `vertexai=True` first and fall back to `genai.Client(api_key=key)`.
+3. **Thinking-token latency & truncation across Flash/Nemotron models:**
+   - Passed `ThinkingConfig(thinking_budget=0)` and `max_output_tokens=2048` for `gemini-4-hydrogen` / `gemini-3.8-flash` / `gemini-3.6-flash` (omitted on `gemini-3.5-flash-lite` which rejects `thinking_budget`), cutting live extraction latency from ~50s to `9.15s` (`gemini-4-hydrogen`) and `1.94s` (`gemini-3.6-flash`).
+   - Passed `max_tokens=4096` plus `chat_template_kwargs={"enable_thinking": False}` (NVIDIA) and `reasoning={"effort": "none"}` (OpenRouter) with automatic plain retry on HTTP 400, eliminating empty-content `finish_reason: length` failures and cutting NVIDIA/OpenRouter latency to `2.65s` and `4.14s`.
+
+### Verification Results
+- `pytest backend\tests -v` -> `27 passed in 0.49s`.
+- Live `test_all_providers_health()` -> `gemini_1`, `gemini_2`, `groq`, `nvidia`, `openrouter` all `"ok": true`.
+- Live BESCOM slip OCR (`high-electricity-bill-since-last-month-v0-wkzjj7z1ma5i1.webp`):
+  - Cold call -> `gemini / gemini-4-hydrogen`, `cache_hit=False`, `9150.2 ms`, `pres_rdg=14000.0`, `printed_net_payable=335.0`.
+  - Repeat call -> `sqlite_cache / gemini-4-hydrogen`, `cache_hit=True`, `1.6 ms`, 0 cloud API calls.
+
+
 
