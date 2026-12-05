@@ -1,0 +1,22 @@
+# Secrets — NEVER commit
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+*.key
+
+# Python & SQLite
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.db
+*.sqlite3
+.pytest_cache/
+
+# Node / Vite
+node_modules/
+frontend/dist/
+.DS_Store
