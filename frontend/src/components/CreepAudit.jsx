@@ -112,10 +112,10 @@ export default function CreepAudit({ lang }) {
           <button
             type="button"
             onClick={loadFaultyGeyserPreset}
-            className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-md text-xs font-bold bg-[#B82925] hover:bg-[#961E1B] text-white border border-[#F2B705]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+            className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-md text-xs font-bold bg-[#B82925] hover:bg-[#961E1B] text-white border border-[#F2B705]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
           >
-            <Zap className="w-3.5 h-3.5 text-[#F2B705]" strokeWidth={1.75} />
-            <span>{t.creep_preset_geyser}</span>
+            <Zap className="w-3.5 h-3.5 text-[#F2B705] shrink-0" strokeWidth={1.75} />
+            <span className="break-words text-center">{t.creep_preset_geyser}</span>
           </button>
 
           {/* Reading 1 + Camera Button */}
@@ -133,7 +133,7 @@ export default function CreepAudit({ lang }) {
                 step="0.01"
                 value={reading1}
                 onChange={(e) => setReading1(e.target.value)}
-                className="flex-1 min-w-0 font-mono text-sm font-semibold px-3 py-2 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] text-[#1E2A32] focus:outline-none focus:ring-2 focus:ring-[#F2B705] focus:bg-white"
+                className="flex-1 min-w-0 min-h-[44px] font-mono text-sm font-semibold px-3 py-2 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] text-[#1E2A32] focus:outline-none focus:ring-2 focus:ring-[#F2B705] focus:bg-white"
               />
               <input
                 ref={r1InputRef}
@@ -151,7 +151,7 @@ export default function CreepAudit({ lang }) {
                 disabled={snappingSlot === 1}
                 title={t.creep_snap_r1}
                 aria-label={t.creep_snap_r1}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold bg-[#FFF8E1] hover:bg-[#F2B705]/25 text-[#1E2A32] border border-[#DDD5C5] shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-md text-xs font-semibold bg-[#FFF8E1] hover:bg-[#F2B705]/25 text-[#1E2A32] border border-[#DDD5C5] shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
               >
                 <Camera className="w-4 h-4 text-[#B82925]" strokeWidth={1.75} />
                 <span className="hidden sm:inline">{t.creep_snap_r1}</span>
@@ -174,7 +174,7 @@ export default function CreepAudit({ lang }) {
                 step="0.01"
                 value={reading2}
                 onChange={(e) => setReading2(e.target.value)}
-                className="flex-1 min-w-0 font-mono text-sm font-semibold px-3 py-2 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] text-[#1E2A32] focus:outline-none focus:ring-2 focus:ring-[#F2B705] focus:bg-white"
+                className="flex-1 min-w-0 min-h-[44px] font-mono text-sm font-semibold px-3 py-2 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] text-[#1E2A32] focus:outline-none focus:ring-2 focus:ring-[#F2B705] focus:bg-white"
               />
               <input
                 ref={r2InputRef}
@@ -192,7 +192,7 @@ export default function CreepAudit({ lang }) {
                 disabled={snappingSlot === 2}
                 title={t.creep_snap_r2}
                 aria-label={t.creep_snap_r2}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold bg-[#FFF8E1] hover:bg-[#F2B705]/25 text-[#1E2A32] border border-[#DDD5C5] shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-md text-xs font-semibold bg-[#FFF8E1] hover:bg-[#F2B705]/25 text-[#1E2A32] border border-[#DDD5C5] shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
               >
                 <Camera className="w-4 h-4 text-[#B82925]" strokeWidth={1.75} />
                 <span className="hidden sm:inline">{t.creep_snap_r2}</span>
@@ -215,7 +215,7 @@ export default function CreepAudit({ lang }) {
               min="0.1"
               value={hoursElapsed}
               onChange={(e) => setHoursElapsed(e.target.value)}
-              className="w-full font-mono text-sm font-semibold px-3 py-2 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] text-[#1E2A32] focus:outline-none focus:ring-2 focus:ring-[#F2B705] focus:bg-white"
+              className="w-full min-h-[44px] font-mono text-sm font-semibold px-3 py-2 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] text-[#1E2A32] focus:outline-none focus:ring-2 focus:ring-[#F2B705] focus:bg-white"
             />
           </div>
 

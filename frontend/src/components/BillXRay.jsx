@@ -643,9 +643,11 @@ export default function BillXRay({ lang, presetRequest }) {
   const isChecksumPassed = Boolean(checksum?.passed);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* LEFT COLUMN: Dropzone, 4 Presets, Slip Ledger & Checksum Gate */}
-      <div className="lg:col-span-5 space-y-4">
+    <div className="space-y-6">
+      {/* TOP HALF: 2-Column Desktop Split (Upload/Checksum Left + Verdict/Responsibility/Waterfall Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* LEFT COLUMN: Dropzone, 4 Presets, Slip Ledger & Checksum Gate */}
+        <div className="lg:col-span-5 space-y-4 no-print">
         <section className="bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
           <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex items-center justify-between gap-2">
             <h2 className="font-serif text-base font-semibold text-[#1E2A32]">
@@ -773,7 +775,7 @@ export default function BillXRay({ lang, presetRequest }) {
 
           <div className="p-4">
             <dl className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2 col-span-2 flex items-center justify-between">
+              <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2 col-span-2 flex flex-wrap items-center justify-between gap-1">
                 <dt className="text-[#52606D]">{t.xray_meta_period}</dt>
                 <dd className="font-mono font-semibold text-[#1E2A32]">
                   {ext.bill_period_start} → {ext.bill_period_end} ({ext.cycle_days} {t.xray_meta_days})
@@ -831,7 +833,7 @@ export default function BillXRay({ lang, presetRequest }) {
                     <button
                       type="button"
                       onClick={() => applyPresentReading(ext.prev_rdg + ext.billed_units)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold bg-[#B82925] text-white hover:bg-[#961E1B] border border-[#F2B705]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+                      className="inline-flex items-center gap-1 px-3 py-2 min-h-[44px] rounded-md text-xs font-semibold bg-[#B82925] text-white hover:bg-[#961E1B] border border-[#F2B705]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
                     >
                       <Wrench className="w-3.5 h-3.5" strokeWidth={1.75} />
                       <span>{t.xray_fix_to}</span>
@@ -913,7 +915,7 @@ export default function BillXRay({ lang, presetRequest }) {
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-3 gap-2.5 text-xs">
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                   <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
                     <span className="text-[11px] text-[#52606D] block">{t.verdict_reconciled}</span>
                     <span className="font-mono font-semibold text-[#1E2A32]">
@@ -995,9 +997,9 @@ export default function BillXRay({ lang, presetRequest }) {
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span className={`w-2.5 h-2.5 rounded-xs shrink-0 ${palette.dot}`} />
-                          <span className="font-medium text-[#1E2A32] truncate">{t[seg.key]}</span>
+                          <span className="font-medium text-[#1E2A32] break-words">{t[seg.key]}</span>
                         </div>
-                        <div className="flex items-center gap-4 shrink-0 font-mono">
+                        <div className="flex items-center gap-3 sm:gap-4 shrink-0 font-mono">
                           <span className={`font-semibold ${palette.text}`}>
                             {seg.pct.toFixed(1)}%
                           </span>
@@ -1011,75 +1013,81 @@ export default function BillXRay({ lang, presetRequest }) {
                 </div>
               </div>
             </section>
-
-            {/* 4. 'Every Value Explained (Line-by-Line Audit Table)' */}
-            {auditState.line_items?.length > 0 && (
-              <LineByLineAuditTable items={auditState.line_items} lang={lang} t={t} />
-            )}
-
-            {/* 5. 'Payment Window Guard (KERC 15-Day Rule)' */}
-            {auditState.due_date_audit && (
-              <PaymentWindowGuard dueDateAudit={auditState.due_date_audit} t={t} />
-            )}
-
-            {/* 6. Bonus Sanctioned Load Right-Sizing Card */}
-            {auditState.load_rightsizing?.over_sanctioned === true && (
-              <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
-                <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#B87A14]" strokeWidth={1.75} />
-                    <h3 className="font-serif text-base font-semibold text-[#1E2A32]">
-                      {t.load_savings}
-                    </h3>
-                  </div>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73]">
-                    {t.rightsizing_save_prefix}
-                  </span>
-                </div>
-
-                <div className="p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <p className="text-xs text-[#52606D]">
-                      {t.xray_meta_sanc}:{" "}
-                      <span className="font-mono font-semibold text-[#1E2A32]">
-                        {auditState.load_rightsizing.sanc_kw.toFixed(1)} kW
-                      </span>{" "}
-                      vs {t.xray_meta_md}:{" "}
-                      <span className="font-mono font-semibold text-[#0D7A73]">
-                        {auditState.load_rightsizing.recorded_md_kw.toFixed(1)} kW
-                      </span>{" "}
-                      ({t.rightsizing_excess}:{" "}
-                      <span className="font-mono font-semibold text-[#B87A14]">
-                        {auditState.load_rightsizing.excess_kw.toFixed(1)} kW
-                      </span>
-                      )
-                    </p>
-
-                    <div className="rounded-md bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1.5 text-right">
-                      <span className="font-mono text-sm font-bold text-[#0D7A73]">
-                        ₹{auditState.load_rightsizing.annual_savings_min.toLocaleString("en-IN")} – ₹
-                        {auditState.load_rightsizing.annual_savings_max.toLocaleString("en-IN")}{" "}
-                        <span className="font-sans text-xs font-medium text-[#52606D]">
-                          {t.rightsizing_per_year}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-
-                  <p className="mt-3 text-xs text-[#52606D] leading-relaxed">{t.rightsizing_note}</p>
-                </div>
-              </section>
-            )}
-
-            {/* 7. Conditional AeeCard (Strictly hidden on valid bills) */}
-            <AeeCard
-              anomalyCard={auditState.anomaly_card}
-              dueDateAudit={auditState.due_date_audit}
-              lang={lang}
-            />
           </>
         )}
       </div>
+      </div>
+
+      {/* BOTTOM HALF: Full-Width across Laptop (lg:col-span-12 w-full) — renders ONLY after Checksum passes */}
+      {isChecksumPassed && (
+        <div className="w-full space-y-5">
+          {/* 4. 'Every Value Explained (Line-by-Line Audit Table)' — Full Width */}
+          {auditState.line_items?.length > 0 && (
+            <LineByLineAuditTable items={auditState.line_items} lang={lang} t={t} />
+          )}
+
+          {/* 5. 'Payment Window Guard (KERC 15-Day Rule)' — Full Width */}
+          {auditState.due_date_audit && (
+            <PaymentWindowGuard dueDateAudit={auditState.due_date_audit} t={t} />
+          )}
+
+          {/* 6. Bonus Sanctioned Load Right-Sizing Card — Full Width */}
+          {auditState.load_rightsizing?.over_sanctioned === true && (
+            <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+              <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#B87A14] shrink-0" strokeWidth={1.75} />
+                  <h3 className="font-serif text-base font-semibold text-[#1E2A32]">
+                    {t.load_savings}
+                  </h3>
+                </div>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73]">
+                  {t.rightsizing_save_prefix}
+                </span>
+              </div>
+
+              <div className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <p className="text-xs text-[#52606D] leading-relaxed">
+                    {t.xray_meta_sanc}:{" "}
+                    <span className="font-mono font-semibold text-[#1E2A32]">
+                      {auditState.load_rightsizing.sanc_kw.toFixed(1)} kW
+                    </span>{" "}
+                    vs {t.xray_meta_md}:{" "}
+                    <span className="font-mono font-semibold text-[#0D7A73]">
+                      {auditState.load_rightsizing.recorded_md_kw.toFixed(1)} kW
+                    </span>{" "}
+                    ({t.rightsizing_excess}:{" "}
+                    <span className="font-mono font-semibold text-[#B87A14]">
+                      {auditState.load_rightsizing.excess_kw.toFixed(1)} kW
+                    </span>
+                    )
+                  </p>
+
+                  <div className="rounded-md bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1.5 text-right">
+                    <span className="font-mono text-sm font-bold text-[#0D7A73]">
+                      ₹{auditState.load_rightsizing.annual_savings_min.toLocaleString("en-IN")} – ₹
+                      {auditState.load_rightsizing.annual_savings_max.toLocaleString("en-IN")}{" "}
+                      <span className="font-sans text-xs font-medium text-[#52606D]">
+                        {t.rightsizing_per_year}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
+                <p className="mt-3 text-xs text-[#52606D] leading-relaxed">{t.rightsizing_note}</p>
+              </div>
+            </section>
+          )}
+
+          {/* 7. Conditional AeeCard (Strictly hidden on valid bills) — Full Width */}
+          <AeeCard
+            anomalyCard={auditState.anomaly_card}
+            dueDateAudit={auditState.due_date_audit}
+            lang={lang}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -1199,7 +1207,8 @@ function LineByLineAuditTable({ items, lang, t }) {
         <h3 className="font-serif text-base font-semibold text-[#1E2A32]">{t.line_table_title}</h3>
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Desktop Full 4-Column Table */}
+      <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-[#FFF8E1]/70 border-b border-[#DDD5C5] text-[11px] font-bold text-[#1E2A32]">
@@ -1235,19 +1244,7 @@ function LineByLineAuditTable({ items, lang, t }) {
                     ₹{Number(row.amount).toFixed(2)}
                   </td>
                   <td className="px-4 py-3 align-top text-right whitespace-nowrap">
-                    {isBescomError ? (
-                      <span className="inline-block bg-[#B82925] text-white font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
-                        {t.line_status_error}
-                      </span>
-                    ) : isPolicy ? (
-                      <span className="inline-block bg-[#FFF8E1] border border-[#F2B705] text-[#1E2A32] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
-                        {t.line_status_policy}
-                      </span>
-                    ) : (
-                      <span className="inline-block bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
-                        {t.line_status_valid}
-                      </span>
-                    )}
+                    <LineStatusTag status={row.status} t={t} />
                   </td>
                 </tr>
               );
@@ -1255,7 +1252,68 @@ function LineByLineAuditTable({ items, lang, t }) {
           </tbody>
         </table>
       </div>
+
+      {/* Mobile Phone Stacked Cards (Zero sideways scroll on 375px–430px) */}
+      <div className="block md:hidden divide-y divide-[#DDD5C5]">
+        {items.map((row, idx) => {
+          const isBescomError = row.status === "ERROR_BESCOM";
+          return (
+            <div
+              key={idx}
+              className={`p-4 space-y-2 ${isBescomError ? "bg-[#FEF2F2]" : "bg-white"}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-xs font-bold text-[#1E2A32] break-words">
+                  {pickLocalized(row, "label", lang)}
+                </span>
+                <div className="shrink-0">
+                  <LineStatusTag status={row.status} t={t} />
+                </div>
+              </div>
+
+              <p className="text-[11px] text-[#52606D] leading-snug break-words">
+                {pickLocalized(row, "meaning", lang)}
+              </p>
+
+              <div className="pt-1 flex items-center justify-between gap-2 border-t border-[#DDD5C5]/70">
+                <span className="font-mono text-[11px] text-[#52606D] break-words">
+                  {row.formula}
+                </span>
+                <span
+                  className={`font-mono text-sm font-bold shrink-0 ${
+                    isBescomError ? "text-[#B82925]" : "text-[#1E2A32]"
+                  }`}
+                >
+                  ₹{Number(row.amount).toFixed(2)}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </section>
+  );
+}
+
+function LineStatusTag({ status, t }) {
+  if (status === "ERROR_BESCOM") {
+    return (
+      <span className="inline-block bg-[#B82925] text-white font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+        {t.line_status_error}
+      </span>
+    );
+  }
+  if (status === "KERC_POLICY") {
+    return (
+      <span className="inline-block bg-[#FFF8E1] border border-[#F2B705] text-[#1E2A32] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+        {t.line_status_policy}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-block bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+      {t.line_status_valid}
+    </span>
   );
 }
 
@@ -1299,16 +1357,16 @@ function PaymentWindowGuard({ dueDateAudit, t }) {
       <div className="p-4 space-y-3">
         <p className="text-sm font-bold text-[#B82925]">{t.due_date_violation}</p>
 
-        {/* Mono Timeline */}
-        <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3.5 py-2.5 font-mono text-xs text-[#1E2A32] overflow-x-auto whitespace-nowrap">
+        {/* Mono Timeline (wraps cleanly on mobile 375px) */}
+        <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3.5 py-2.5 font-mono text-xs text-[#1E2A32] flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>
             {t.pay_guard_timeline_issued}: <strong>{issuedShort}</strong>
           </span>
-          <span className="mx-2 text-[#52606D]">→</span>
+          <span className="text-[#52606D]">→</span>
           <span className="text-[#B82925]">
             {t.pay_guard_timeline_printed_due}: <strong>{dueShort}</strong> ({deltaShort})
           </span>
-          <span className="mx-2 text-[#52606D]">→</span>
+          <span className="text-[#52606D]">→</span>
           <span className="text-[#0D7A73]">
             {t.pay_guard_timeline_lawful_min}: <strong>{lawfulShort}</strong> (
             {t.pay_guard_clear_days_suffix})
@@ -1332,7 +1390,7 @@ function PresetButton({ active, onClick, label }) {
     <button
       type="button"
       onClick={onClick}
-      className={`text-left px-3 py-2 rounded-md border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
+      className={`text-left px-3 py-2.5 min-h-[44px] rounded-md border text-xs font-semibold leading-snug cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
         active
           ? "bg-[#B82925] border-[#B82925] text-white hover:bg-[#961E1B]"
           : "bg-[#FAF7F0] border-[#DDD5C5] text-[#1E2A32] hover:bg-[#FFF8E1]"

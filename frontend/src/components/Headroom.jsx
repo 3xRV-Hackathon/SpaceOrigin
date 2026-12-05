@@ -236,8 +236,8 @@ export default function Headroom({ lang }) {
             </span>
           </div>
 
-          <div className="p-4">
-            <div className="w-full h-72">
+          <div className="p-3 sm:p-4">
+            <div className="w-full h-64 sm:h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={chartData} margin={{ top: 12, right: 20, left: 0, bottom: 4 }}>
                   <CartesianGrid stroke="#E5DEC9" strokeDasharray="3 3" vertical={false} />
@@ -400,9 +400,9 @@ export default function Headroom({ lang }) {
                   type="button"
                   onClick={() => snapInputRef.current?.click()}
                   disabled={meterSnap.loading}
-                  className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-bold bg-[#B82925] hover:bg-[#961E1B] text-white border border-[#F2B705]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+                  className="inline-flex items-center justify-center gap-2 px-3 py-2.5 min-h-[44px] rounded-md text-xs font-bold bg-[#B82925] hover:bg-[#961E1B] text-white border border-[#F2B705]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
                 >
-                  <Camera className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <Camera className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                   <span>{t.headroom_snap_photo_btn}</span>
                 </button>
 
@@ -410,7 +410,7 @@ export default function Headroom({ lang }) {
                   type="button"
                   onClick={() => handleMeterSnap(null)}
                   disabled={meterSnap.loading}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold bg-[#FAF7F0] hover:bg-[#FFF8E1] text-[#1E2A32] border border-[#DDD5C5] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-md text-xs font-semibold bg-[#FAF7F0] hover:bg-[#FFF8E1] text-[#1E2A32] border border-[#DDD5C5] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
                 >
                   <span>{t.headroom_snap_sample_btn}</span>
                 </button>
@@ -445,11 +445,11 @@ export default function Headroom({ lang }) {
 
             <div className="p-4 space-y-4">
               {/* Scenario Selector */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => handleScenarioChange("april")}
-                  className={`px-2.5 py-2 rounded-md border text-xs font-semibold text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
+                  className={`px-3 py-2.5 min-h-[44px] rounded-md border text-xs font-semibold text-left leading-snug cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
                     scenario === "april"
                       ? "bg-[#B82925] border-[#B82925] text-white"
                       : "bg-[#FAF7F0] border-[#DDD5C5] text-[#1E2A32] hover:bg-[#FFF8E1]"
@@ -460,7 +460,7 @@ export default function Headroom({ lang }) {
                 <button
                   type="button"
                   onClick={() => handleScenarioChange("normal")}
-                  className={`px-2.5 py-2 rounded-md border text-xs font-semibold text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
+                  className={`px-3 py-2.5 min-h-[44px] rounded-md border text-xs font-semibold text-left leading-snug cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
                     scenario === "normal"
                       ? "bg-[#B82925] border-[#B82925] text-white"
                       : "bg-[#FAF7F0] border-[#DDD5C5] text-[#1E2A32] hover:bg-[#FFF8E1]"
@@ -504,24 +504,24 @@ export default function Headroom({ lang }) {
                 <p className="text-xs font-bold text-[#1E2A32] mb-2">{t.headroom_tweaks_caption}</p>
 
                 <div className="space-y-2">
-                  <label className="flex items-center gap-2.5 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2 text-xs font-medium text-[#1E2A32] cursor-pointer hover:bg-[#FFF8E1]">
+                  <label className="flex items-center gap-2.5 min-h-[44px] rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2 text-xs font-medium text-[#1E2A32] cursor-pointer hover:bg-[#FFF8E1]">
                     <input
                       type="checkbox"
                       checked={tweakAc}
                       onChange={(e) => setTweakAc(e.target.checked)}
-                      className="w-4 h-4 accent-[#B82925] rounded cursor-pointer"
+                      className="w-4 h-4 accent-[#B82925] rounded shrink-0 cursor-pointer"
                     />
-                    <span>{t.headroom_tweak_ac_short}</span>
+                    <span className="break-words">{t.headroom_tweak_ac_short}</span>
                   </label>
 
-                  <label className="flex items-center gap-2.5 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2 text-xs font-medium text-[#1E2A32] cursor-pointer hover:bg-[#FFF8E1]">
+                  <label className="flex items-center gap-2.5 min-h-[44px] rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2 text-xs font-medium text-[#1E2A32] cursor-pointer hover:bg-[#FFF8E1]">
                     <input
                       type="checkbox"
                       checked={tweakGeyser}
                       onChange={(e) => setTweakGeyser(e.target.checked)}
-                      className="w-4 h-4 accent-[#B82925] rounded cursor-pointer"
+                      className="w-4 h-4 accent-[#B82925] rounded shrink-0 cursor-pointer"
                     />
-                    <span>{t.headroom_tweak_geyser_short}</span>
+                    <span className="break-words">{t.headroom_tweak_geyser_short}</span>
                   </label>
                 </div>
               </div>
