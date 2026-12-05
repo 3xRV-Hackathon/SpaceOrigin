@@ -5,18 +5,28 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
 from typing import Any, Iterator, Optional
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "vidyuguard.db"
+VERCEL_TMP_DB_PATH = Path("/tmp/vidyuguard.db")
 
 
 def _resolve_db_path(db_path: Optional[str | Path] = None) -> Path:
-    """Resolve database path, defaulting to backend/vidyuguard.db."""
-    if db_path is None:
-        return DEFAULT_DB_PATH
-    return Path(db_path)
+    """Resolve database path (use writable /tmp on Vercel while keeping local DB intact)."""
+    if db_path is not None:
+        return Path(db_path)
+    if os.getenv("VERCEL"):
+        if not VERCEL_TMP_DB_PATH.exists() and DEFAULT_DB_PATH.exists():
+            try:
+                shutil.copy2(DEFAULT_DB_PATH, VERCEL_TMP_DB_PATH)
+            except OSError:
+                pass
+        return VERCEL_TMP_DB_PATH
+    return DEFAULT_DB_PATH
 
 
 @contextmanager

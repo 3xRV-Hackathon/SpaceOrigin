@@ -1,0 +1,18 @@
+# Secrets & local environments
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+
+# Local virtualenvs, caches & build artifacts
+.venv/
+backend/.venv/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.pyc
+.git/
