@@ -1,0 +1,203 @@
+"""Strict Pydantic v2 request/response contracts locked to Part 5."""
+
+from __future__ import annotations
+
+from typing import Literal, Optional
+from pydantic import BaseModel, Field, model_validator
+
+
+class ExtractedBill(BaseModel):
+    """Verbatim fields extracted from a BESCOM LT-1 thermal slip (no AI math)."""
+
+    bill_period_start: str = ""
+    bill_period_end: str = ""
+    cycle_days: int = Field(default=30, ge=1)
+    sanc_load_kw: float = Field(default=2.0, ge=0.0)
+    recorded_md_kw: float = Field(default=1.0, ge=0.0)
+    pres_rdg: float = Field(default=0.0, ge=0.0)
+    prev_rdg: float = Field(default=0.0, ge=0.0)
+    constant: float = Field(default=1.0, gt=0.0)
+    billed_units: float = Field(default=0.0, ge=0.0)
+    gj_eligible_units: float = Field(default=0.0, ge=0.0)
+    fppca_rate: float = Field(default=0.20)
+    printed_tax: float = Field(default=0.0, ge=0.0)
+    fy25_true_up_ec: float = Field(default=0.0)
+    fy25_true_up_tax: float = Field(default=0.0)
+    arrears: float = Field(default=0.0)
+    iod_credit: float = Field(default=0.0)
+    printed_net_payable: float = Field(default=0.0)
+    is_estimated_bill: bool = False
+
+
+class ChecksumResult(BaseModel):
+    """Deterministic pre-audit arithmetic checksum gate result."""
+
+    passed: bool
+    computed_units: float
+    units_match: bool
+    tax_match: bool
+    errors: list[str] = Field(default_factory=list)
+
+
+class PipelineStep(BaseModel):
+    """Telemetry entry for one stage of the 5-layer OCR cascade."""
+
+    layer: str
+    provider: str
+    model: str
+    status: str
+    latency_ms: float = 0.0
+    detail: Optional[str] = None
+
+
+class ExtractResponse(BaseModel):
+    """Response from POST /api/v1/extract and /api/v1/extract-sample/{sample_id}."""
+
+    cache_hit: bool
+    provider_used: str
+    model_used: str
+    latency_ms: float
+    pipeline_steps: list[PipelineStep] = Field(default_factory=list)
+    extracted: ExtractedBill
+    checksum: ChecksumResult
+
+
+class WaterfallItem(BaseModel):
+    """Single component row in the bill decomposition waterfall."""
+
+    key: Literal["fixed_charge", "true_up", "actual_usage"]
+    amount: float
+    pct: float
+    color: Literal["crimson", "amber", "teal"]
+
+
+class LoadRightsizing(BaseModel):
+    """Sanctioned load vs recorded MD right-sizing audit output."""
+
+    over_sanctioned: bool
+    sanc_kw: float
+    recorded_md_kw: float
+    excess_kw: float
+    annual_savings_min: int
+    annual_savings_max: int
+
+
+class AnomalyCard(BaseModel):
+    """Conditional AEE evidence card (unlocked only for real anomalies)."""
+
+    unlocked: bool
+    triggers: list[str] = Field(default_factory=list)
+    aee_copy_text: Optional[str] = None
+
+
+class AuditResponse(BaseModel):
+    """Response from POST /api/v1/audit."""
+
+    status: Literal["VALID", "FLAGGED", "CHECKSUM_FAILED"]
+    reconciled_total: Optional[float] = None
+    printed_net_payable: float
+    delta_rupees: float
+    is_credit_balance: bool
+    cliff_breached: bool
+    waterfall: list[WaterfallItem] = Field(default_factory=list)
+    load_rightsizing: LoadRightsizing
+    anomaly_card: AnomalyCard
+
+
+class ForecastRequest(BaseModel):
+    """Request payload for POST /api/v1/forecast."""
+
+    u_t: float = Field(default=120.0, ge=0.0)
+    day_t: int = Field(default=18, ge=1, le=31)
+    cycle_days: int = Field(default=30, ge=1, le=45)
+    personal_cap: float = Field(default=150.0, ge=0.0)
+    sanc_load_kw: float = Field(default=2.0, ge=0.0)
+    fppca_rate: float = Field(default=0.38)
+    past_mean_tmax: float = Field(default=33.0)
+    heatwave_delta_c: float = Field(default=0.0)
+    ac_tweak_on: bool = False
+    geyser_tweak_on: bool = False
+
+    @model_validator(mode="after")
+    def validate_day_within_cycle(self) -> "ForecastRequest":
+        """Ensure mid-month reading day does not exceed billing cycle length."""
+        if self.day_t > self.cycle_days:
+            raise ValueError(f"day_t ({self.day_t}) cannot exceed cycle_days ({self.cycle_days})")
+        return self
+
+
+class FittedParams(BaseModel):
+    """Fitted 1-parameter Ridge cooling model summary."""
+
+    b0: float
+    beta_hat: float
+    sigma_rem: float
+
+
+class DailySeriesPoint(BaseModel):
+    """Single day point for Recharts ComposedChart rendering."""
+
+    day: int
+    actual: Optional[float] = None
+    forecast: Optional[float] = None
+    hi: Optional[float] = None
+    lo: Optional[float] = None
+
+
+class ValidationMAE(BaseModel):
+    """Leave-One-Out MAE across 3 competing forecasting baselines."""
+
+    naive_last_cycle: float
+    linear_run_rate: float
+    weather_tmax_ridge: float
+
+
+class ForecastResponse(BaseModel):
+    """Response from POST /api/v1/forecast."""
+
+    fitted_params: FittedParams
+    projected_units: float
+    uncertainty_band: float
+    cap_breach_prob: float
+    cliff_breach_prob: float
+    safe_daily_budget_cap: float
+    safe_daily_budget_cliff: float
+    cliff_rupee_jump: float
+    daily_series: list[DailySeriesPoint]
+    validation_mae: ValidationMAE
+
+
+class CreepRequest(BaseModel):
+    """Request payload for POST /api/v1/creep."""
+
+    reading_1: float = Field(..., ge=0.0)
+    reading_2: float = Field(..., ge=0.0)
+    hours_elapsed: float = Field(default=1.0, gt=0.0)
+    fppca_rate: float = Field(default=0.20)
+
+
+class CreepResponse(BaseModel):
+    """Response from POST /api/v1/creep."""
+
+    hourly_kwh: float
+    monthly_phantom_units: float
+    monthly_cost_inr: float
+    severity: Literal["NORMAL", "ELEVATED", "SEVERE"]
+
+
+class HealthResponse(BaseModel):
+    """Response from GET /api/v1/health."""
+
+    status: str
+    db_ready: bool
+    providers_configured: dict[str, bool]
+    weather_cached: bool
+    offline_demo_mode: bool
+
+
+class WeatherResponse(BaseModel):
+    """Response from GET /api/v1/weather/bengaluru."""
+
+    fetched_date: str
+    source: str
+    daily_tmax_16d: list[float]
