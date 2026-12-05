@@ -1,30 +1,66 @@
-import { useEffect, useRef, useState } from "react";
-import { Clock, FileText, Pause, Play, ShieldCheck, TrendingUp } from "lucide-react";
-import HeritageBackdrop from "./components/HeritageBackdrop";
+import { useRef, useState } from "react";
+import {
+  ArrowRight,
+  Clock,
+  FileText,
+  Pause,
+  Phone,
+  Play,
+  ShieldCheck,
+  TrendingUp,
+  Zap,
+} from "lucide-react";
 import BillXRay from "./components/BillXRay";
 import { STRINGS } from "./i18n/strings";
 
-const TABS = [
+const NAV_TABS = [
   { id: "xray", labelKey: "tab_xray", icon: FileText },
   { id: "forecaster", labelKey: "tab_forecaster", icon: TrendingUp },
   { id: "creep", labelKey: "tab_creep", icon: Clock },
 ];
 
-const PLACEHOLDER_PANELS = {
-  xray: {
-    eyebrowKey: "panel_xray_eyebrow",
-    titleKey: "panel_xray_title",
-    summaryKey: "panel_xray_summary",
-    sampleKey: "valid_bill",
+const PORTAL_COPY = {
+  en: {
+    helpline: "BESCOM Helpline: 1912",
+    bannerTitle: "AUDIT YOUR BESCOM BILL",
+    bannerBody:
+      "Verify KERC FY 2026–27 tariff arithmetic, protect your 200-unit Gruha Jyothi cliff, and isolate phantom standby load.",
+    bannerCta: "Check My Bill Now",
+    servicesHeading: "Citizen Electricity Services",
+    tileXray: "Bill X-Ray",
+    tileXraySub: "Line-by-Line Audit",
+    tileCliff: "200 u Cliff Forecaster",
+    tileCliffSub: "Gruha Jyothi Guard",
+    tileCreep: "1-Hr Creep Audit",
+    tileCreepSub: "Standby Leakage",
+    tileLoad: "Load Savings Audit",
+    tileLoadSub: "Sanctioned kW Check",
   },
+  kn: {
+    helpline: "ಬೆಸ್ಕಾಂ ಸಹಾಯವಾಣಿ: 1912",
+    bannerTitle: "ನಿಮ್ಮ ಬೆಸ್ಕಾಂ ಬಿಲ್ ಪರಿಶೀಲಿಸಿ",
+    bannerBody:
+      "KERC FY 2026–27 ದರ ಲೆಕ್ಕಾಚಾರವನ್ನು ಪರಿಶೀಲಿಸಿ, 200-ಯೂನಿಟ್ ಗೃಹ ಜ್ಯೋತಿ ಮಿತಿಯನ್ನು ರಕ್ಷಿಸಿ ಮತ್ತು ಸ್ಟ್ಯಾಂಡ್‌ಬೈ ಸೋರಿಕೆಯನ್ನು ಪತ್ತೆಹಚ್ಚಿ.",
+    bannerCta: "ನನ್ನ ಬಿಲ್ ಪರಿಶೀಲಿಸಿ",
+    servicesHeading: "ನಾಗರಿಕ ವಿದ್ಯುತ್ ಸೇವೆಗಳು",
+    tileXray: "ಬಿಲ್ ಎಕ್ಸ್-ರೇ",
+    tileXraySub: "ಸಾಲು-ಸಾಲು ಪರಿಶೀಲನೆ",
+    tileCliff: "200 u ಕ್ಲಿಫ್ ಮುನ್ಸೂಚನೆ",
+    tileCliffSub: "ಗೃಹ ಜ್ಯೋತಿ ರಕ್ಷಣೆ",
+    tileCreep: "1-ಗಂಟೆ ಕ್ರೀಪ್ ತಪಾಸಣೆ",
+    tileCreepSub: "ಸ್ಟ್ಯಾಂಡ್‌ಬೈ ಸೋರಿಕೆ",
+    tileLoad: "ಲೋಡ್ ಉಳಿತಾಯ ತಪಾಸಣೆ",
+    tileLoadSub: "ಮಂಜೂರಾದ kW ಪರಿಶೀಲನೆ",
+  },
+};
+
+const PLACEHOLDER_PANELS = {
   forecaster: {
-    eyebrowKey: "panel_forecaster_eyebrow",
     titleKey: "panel_forecaster_title",
     summaryKey: "panel_forecaster_summary",
     sampleKey: "due_date_violation",
   },
   creep: {
-    eyebrowKey: "panel_creep_eyebrow",
     titleKey: "panel_creep_title",
     summaryKey: "panel_creep_summary",
     sampleKey: "load_savings",
@@ -33,13 +69,18 @@ const PLACEHOLDER_PANELS = {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState("xray");
+  const [activeTile, setActiveTile] = useState("xray");
+  const [presetRequest, setPresetRequest] = useState(null);
   const [lang, setLang] = useState("en");
-  const [pipelineStatus, setPipelineStatus] = useState("checking");
   const [videoAvailable, setVideoAvailable] = useState(true);
+  const [photoFallbackAvailable, setPhotoFallbackAvailable] = useState(true);
   const [isBannerPlaying, setIsBannerPlaying] = useState(true);
+
   const bannerVideoRef = useRef(null);
+  const workspaceRef = useRef(null);
 
   const t = STRINGS[lang];
+  const p = PORTAL_COPY[lang];
   const activePanel = PLACEHOLDER_PANELS[activeTab];
 
   function toggleBannerPlayback() {
@@ -54,69 +95,58 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    const controller = new AbortController();
+  function handleCheckBillClick() {
+    setActiveTab("xray");
+    setActiveTile("xray");
+    workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
-    async function checkPipeline() {
-      try {
-        const res = await fetch("/api/health", { signal: controller.signal });
-        setPipelineStatus(res.ok ? "live" : "standby");
-      } catch {
-        if (!controller.signal.aborted) {
-          setPipelineStatus("standby");
-        }
-      }
+  function handleTileSelect(tileId, targetTab) {
+    setActiveTile(tileId);
+    setActiveTab(targetTab);
+    if (tileId === "load") {
+      setPresetRequest({ key: "nov2026", nonce: Date.now() });
     }
-
-    checkPipeline();
-    return () => controller.abort();
-  }, []);
+    workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-[#F7F6F2] text-[#1E2A32] font-sans">
-      <HeritageBackdrop />
-
-      {/* Top Sticky Chrome */}
-      <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-[2px]">
-        {/* Razor-thin h-1 Karnataka Arishina-Kumkuma ribbon */}
-        <div className="w-full h-1 flex flex-col" aria-hidden="true">
-          <div className="h-0.5 w-full bg-[#C99B3B]" />
-          <div className="h-0.5 w-full bg-[#C83E37]" />
-        </div>
-
-        {/* Compact white navbar */}
-        <div className="border-b border-[#E2E5EA]">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-4 h-4 text-[#0D7A73]" strokeWidth={1.75} />
-              </div>
+    <div className="min-h-screen flex flex-col bg-[#FAF7F0] text-[#1E2A32] font-sans">
+      {/* Two-Tier Official Karnataka / BESCOM Civic Header */}
+      <header className="sticky top-0 z-30 bg-white">
+        {/* Tier 1: Top Utility Strip (white #FFFFFF, h-14, border-b border-[#E5DEC9]) */}
+        <div className="border-b border-[#E5DEC9] bg-white">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ShieldCheck className="w-6 h-6 text-[#B82925] shrink-0" strokeWidth={1.75} />
               <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
-                <span className="text-base sm:text-lg font-bold tracking-tight text-[#1E2A32]">
+                <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#1E2A32]">
                   {t.app_title}
                 </span>
-                <span className="font-mono text-[11px] font-medium px-2 py-0.5 rounded bg-[#F7F6F2] border border-[#E2E5EA] text-[#52606D] whitespace-nowrap">
+                <span className="font-mono text-xs text-[#52606D] whitespace-nowrap">
                   {t.app_subtitle}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              <PipelineStatusPill status={pipelineStatus} t={t} />
+            <div className="flex items-center gap-4 shrink-0">
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D7A73]">
+                <Phone className="w-3.5 h-3.5 text-[#0D7A73]" strokeWidth={1.75} />
+                <span className="font-mono">{p.helpline}</span>
+              </span>
 
-              {/* Tactile EN | ಕನ್ನಡ toggle accented in Karnataka Gold / Crimson */}
               <div
                 role="group"
                 aria-label="Language toggle"
-                className="inline-flex items-center rounded-full bg-[#F7F6F2] border border-[#E2E5EA] p-0.5"
+                className="inline-flex items-center rounded-md bg-[#FAF7F0] border border-[#DDD5C5] p-0.5"
               >
                 <button
                   type="button"
                   onClick={() => setLang("en")}
-                  className={`px-3 py-1 text-xs font-semibold rounded-full transition-all duration-200 cursor-pointer ${
+                  className={`px-2.5 py-1 text-xs font-bold rounded-[4px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
                     lang === "en"
-                      ? "bg-[#FFFBEB] text-[#1E2A32] border border-[#C99B3B] shadow-xs"
-                      : "text-[#52606D] hover:text-[#1E2A32] border border-transparent"
+                      ? "bg-[#B82925] text-white"
+                      : "text-[#52606D] hover:text-[#1E2A32]"
                   }`}
                 >
                   EN
@@ -124,10 +154,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setLang("kn")}
-                  className={`px-3 py-1 text-xs font-semibold rounded-full transition-all duration-200 cursor-pointer ${
+                  className={`px-2.5 py-1 text-xs font-bold rounded-[4px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
                     lang === "kn"
-                      ? "bg-[#FEF2F2] text-[#C83E37] border border-[#C83E37]/40 shadow-xs"
-                      : "text-[#52606D] hover:text-[#1E2A32] border border-transparent"
+                      ? "bg-[#F2B705] text-[#1E2A32]"
+                      : "text-[#52606D] hover:text-[#1E2A32]"
                   }`}
                 >
                   ಕನ್ನಡ
@@ -136,110 +166,15 @@ export default function App() {
             </div>
           </div>
         </div>
-      </header>
 
-      {/* Compact Karnataka Civic Heritage Ribbon Banner (~108px height) */}
-      <section className="relative z-10 border-b border-[#E2E5EA] bg-[#F7F6F2] overflow-hidden">
-        {/* Subtle ambient motion picture background covering only the banner */}
-        {videoAvailable && (
-          <video
-            ref={bannerVideoRef}
-            src="/heritage/karnataka-hero.mp4"
-            poster="/heritage/vidhana-soudha.jpg"
-            autoPlay
-            loop
-            muted
-            playsInline
-            onPlay={() => setIsBannerPlaying(true)}
-            onPause={() => setIsBannerPlaying(false)}
-            onError={() => setVideoAvailable(false)}
-            aria-hidden="true"
-            className="absolute inset-0 w-full h-full object-cover opacity-25 pointer-events-none"
-          />
-        )}
-
-        {/* Soft warm alabaster horizontal gradient veil across full banner width */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 z-[5] pointer-events-none bg-gradient-to-r from-[#F7F6F2] via-[#F7F6F2]/85 to-[#F7F6F2]/45"
-        />
-
-        <div className="relative max-w-5xl mx-auto px-4 sm:px-6">
-          <div className="relative min-h-[104px] py-3.5 flex items-center justify-between gap-4 overflow-hidden">
-            {/* Warm sandstone Karnataka heritage fallback when video is unavailable */}
-            {!videoAvailable && (
-              <div
-                aria-hidden="true"
-                className="hidden sm:grid grid-cols-3 gap-2 absolute inset-y-1.5 right-0 z-0 w-[56%] md:w-[52%] pointer-events-none"
-              >
-                <HeritageLandmarkPanel
-                  src="/heritage/vidhana-soudha.jpg"
-                  label={t.landmark_vidhana}
-                  variant="vidhana"
-                />
-                <HeritageLandmarkPanel
-                  src="/heritage/mysore-palace.jpg"
-                  label={t.landmark_mysore}
-                  variant="mysore"
-                />
-                <HeritageLandmarkPanel
-                  src="/heritage/hampi-chariot.jpg"
-                  label={t.landmark_hampi}
-                  variant="hampi"
-                />
-              </div>
-            )}
-
-            {/* Foreground Civic Headline */}
-            <div className="relative z-10 max-w-xl">
-              <div className="inline-flex items-center gap-2 mb-1">
-                <span className="inline-flex h-2.5 w-1 rounded-full overflow-hidden flex-col">
-                  <span className="h-1/2 w-full bg-[#C99B3B]" />
-                  <span className="h-1/2 w-full bg-[#C83E37]" />
-                </span>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#B87A14]">
-                  {t.banner_eyebrow}
-                </span>
-              </div>
-
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#1E2A32] leading-snug">
-                {t.banner_headline}
-              </h1>
-              <p className="text-xs sm:text-sm text-[#52606D] mt-0.5 leading-snug">
-                {t.banner_tagline}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Quiet Pause / Play accessibility toggle in bottom-right corner of banner */}
-        {videoAvailable && (
-          <button
-            type="button"
-            onClick={toggleBannerPlayback}
-            aria-label={isBannerPlaying ? "Pause ambient heritage motion" : "Play ambient heritage motion"}
-            title={isBannerPlaying ? "Pause ambient motion" : "Play ambient motion"}
-            className="absolute bottom-2 right-3 z-20 w-6 h-6 rounded-full bg-white/85 border border-[#E2E5EA] text-[#52606D] hover:text-[#1E2A32] hover:bg-white inline-flex items-center justify-center cursor-pointer"
-          >
-            {isBannerPlaying ? (
-              <Pause className="w-3 h-3" strokeWidth={1.75} />
-            ) : (
-              <Play className="w-3 h-3" strokeWidth={1.75} />
-            )}
-          </button>
-        )}
-      </section>
-
-      {/* Main Centered Workspace */}
-      <main className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-7">
-        {/* Calm Segmented 3-Tab Switcher */}
-        <div className="mb-5 flex justify-start">
-          <div
+        {/* Tier 2: Full-Width Solid Vermilion Red Navigation Bar with Turmeric Yellow bottom rule */}
+        <div className="bg-[#B82925] border-b-[3px] border-[#F2B705]">
+          <nav
             role="tablist"
-            aria-label="VidyuGuard modules"
-            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-[#E2E5EA]"
+            aria-label="Primary portal navigation"
+            className="max-w-5xl mx-auto px-4 sm:px-6 h-11 flex items-stretch gap-1 sm:gap-4 overflow-x-auto"
           >
-            {TABS.map((tab) => {
+            {NAV_TABS.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -248,83 +183,173 @@ export default function App() {
                   role="tab"
                   aria-selected={isActive}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer ${
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setActiveTile(tab.id);
+                  }}
+                  className={`inline-flex items-center gap-2 px-3 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-[3px] -mb-[3px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
                     isActive
-                      ? "bg-[#F7F6F2] text-[#1E2A32] border border-[#E2E5EA]"
-                      : "text-[#52606D] hover:text-[#1E2A32] hover:bg-[#F7F6F2]/60 border border-transparent"
+                      ? "border-[#F2B705] text-[#F2B705] bg-[#961E1B]/70"
+                      : "border-transparent text-white/95 hover:text-[#F2B705] hover:bg-[#961E1B]/40"
                   }`}
                 >
-                  <Icon
-                    className={`w-4 h-4 ${isActive ? "text-[#0D7A73]" : "text-[#52606D]"}`}
-                    strokeWidth={1.75}
-                  />
+                  <Icon className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                   <span>{t[tab.labelKey]}</span>
                 </button>
               );
             })}
+          </nav>
+        </div>
+      </header>
+
+      {/* Full-Clarity Split Civic Banner */}
+      <section className="bg-white border-b border-[#E5DEC9]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+            {/* Left Side (~55% -> 7/12): Full-Clarity Vidhana Soudha Video / Full-Color SVG */}
+            <div className="md:col-span-7">
+              <div className="relative aspect-[16/8.2] w-full rounded-md overflow-hidden border-2 border-[#F2B705]/70 bg-[#FAF7F0]">
+                {videoAvailable ? (
+                  <video
+                    ref={bannerVideoRef}
+                    src="/heritage/karnataka-hero.mp4"
+                    poster="/heritage/vidhana-soudha.jpg"
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    onPlay={() => setIsBannerPlaying(true)}
+                    onPause={() => setIsBannerPlaying(false)}
+                    onError={() => setVideoAvailable(false)}
+                    className="w-full h-full object-cover opacity-95"
+                  />
+                ) : photoFallbackAvailable ? (
+                  <img
+                    src="/heritage/vidhana-soudha.jpg"
+                    alt="Vidhana Soudha, Bengaluru"
+                    onError={() => setPhotoFallbackAvailable(false)}
+                    className="w-full h-full object-cover opacity-95"
+                  />
+                ) : (
+                  <BengaluruCivicIllustration />
+                )}
+
+                {videoAvailable && (
+                  <button
+                    type="button"
+                    onClick={toggleBannerPlayback}
+                    aria-label={isBannerPlaying ? "Pause banner video" : "Play banner video"}
+                    title={isBannerPlaying ? "Pause video" : "Play video"}
+                    className="absolute bottom-2.5 right-2.5 z-10 w-7 h-7 rounded-md bg-white/95 border border-[#DDD5C5] text-[#1E2A32] hover:bg-[#FFF8E1] inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+                  >
+                    {isBannerPlaying ? (
+                      <Pause className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    ) : (
+                      <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Right Side (~45% -> 5/12): High-Contrast Civic Headline & Primary Action */}
+            <div className="md:col-span-5 flex flex-col items-start">
+              <h1 className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-[#7A1614] leading-snug">
+                {p.bannerTitle}
+              </h1>
+              <p className="text-sm text-[#1E2A32] mt-2 leading-relaxed">{p.bannerBody}</p>
+              <button
+                type="button"
+                onClick={handleCheckBillClick}
+                className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 rounded-md text-sm font-bold bg-[#B82925] hover:bg-[#961E1B] text-white border border-[#F2B705] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+              >
+                <span>{p.bannerCta}</span>
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            </div>
           </div>
         </div>
+      </section>
 
-        {/* Active Module Content */}
+      {/* Janasnehi Civic Services Quick-Action Tile Bar */}
+      <section className="bg-[#FAF7F0] pt-5 pb-2">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6">
+          <h2 className="text-center font-serif text-base font-semibold text-[#1E2A32] mb-2.5">
+            {p.servicesHeading}
+          </h2>
+
+          <div className="rounded-md overflow-hidden bg-[#B82925] border-t-[3px] border-[#F2B705] border-x border-b border-x-[#961E1B] border-b-[#961E1B]">
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-white/15">
+              <ServiceTile
+                icon={FileText}
+                title={p.tileXray}
+                subtitle={p.tileXraySub}
+                active={activeTile === "xray"}
+                onClick={() => handleTileSelect("xray", "xray")}
+              />
+              <ServiceTile
+                icon={TrendingUp}
+                title={p.tileCliff}
+                subtitle={p.tileCliffSub}
+                active={activeTile === "forecaster"}
+                onClick={() => handleTileSelect("forecaster", "forecaster")}
+              />
+              <ServiceTile
+                icon={Clock}
+                title={p.tileCreep}
+                subtitle={p.tileCreepSub}
+                active={activeTile === "creep"}
+                onClick={() => handleTileSelect("creep", "creep")}
+              />
+              <ServiceTile
+                icon={Zap}
+                title={p.tileLoad}
+                subtitle={p.tileLoadSub}
+                active={activeTile === "load"}
+                onClick={() => handleTileSelect("load", "xray")}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Structured Portal Workspace */}
+      <main
+        ref={workspaceRef}
+        className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-6"
+      >
         {activeTab === "xray" ? (
           <div key="xray" role="tabpanel" className="animate-fade-in-up">
-            <BillXRay lang={lang} />
+            <BillXRay lang={lang} presetRequest={presetRequest} />
           </div>
         ) : (
           <section
             key={activeTab}
             role="tabpanel"
-            className="animate-fade-in-up bg-white border border-[#E2E5EA] rounded-xl p-6 sm:p-8"
+            className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E2E5EA]">
-              <div>
-                <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-[#52606D]">
-                  {t[activePanel.eyebrowKey]}
-                </p>
-                <h2 className="text-xl font-bold text-[#1E2A32] mt-1">
-                  {t[activePanel.titleKey]}
-                </h2>
-              </div>
-              <span className="font-mono text-xs px-2.5 py-1 rounded-md bg-[#F7F6F2] border border-[#E2E5EA] text-[#52606D]">
-                {t.shell_ready}
-              </span>
+            <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-5 py-3">
+              <h2 className="font-serif text-lg font-semibold text-[#1E2A32]">
+                {t[activePanel.titleKey]}
+              </h2>
             </div>
 
-            <p className="text-sm text-[#52606D] mt-4 leading-relaxed max-w-2xl">
-              {t[activePanel.summaryKey]}
-            </p>
+            <div className="p-6">
+              <p className="text-sm text-[#52606D] leading-relaxed max-w-2xl">
+                {t[activePanel.summaryKey]}
+              </p>
 
-            <div className="mt-6 rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-[#52606D]">
-                {t.bilingual_preview_label}
-              </span>
-              <span className="text-sm font-medium text-[#1E2A32]">
+              <div className="mt-5 rounded-md bg-[#FAF7F0] border border-[#DDD5C5] border-l-4 border-l-[#F2B705] px-4 py-3 text-sm font-medium text-[#1E2A32]">
                 {t[activePanel.sampleKey]}
-              </span>
+              </div>
             </div>
           </section>
         )}
       </main>
 
-      {/* Slim Footer with Subtle Kasuti SVG Divider */}
-      <footer className="relative z-10 mt-auto bg-white/95 border-t border-[#E2E5EA]">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-2.5 pb-3.5">
-          <div className="flex items-center justify-center mb-2" aria-hidden="true">
-            <svg
-              className="w-40 h-3 text-[#C99B3B]/75"
-              viewBox="0 0 160 12"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <line x1="0" y1="6" x2="54" y2="6" stroke="#E2E5EA" strokeWidth="1" />
-              <path d="M64 6 L68 2 L72 6 L68 10 Z" stroke="currentColor" strokeWidth="1.1" />
-              <path d="M76 6 L80 1.5 L84 6 L80 10.5 Z" stroke="#C83E37" strokeWidth="1.1" />
-              <path d="M88 6 L92 2 L96 6 L92 10 Z" stroke="currentColor" strokeWidth="1.1" />
-              <line x1="106" y1="6" x2="160" y2="6" stroke="#E2E5EA" strokeWidth="1" />
-            </svg>
-          </div>
-
+      {/* Slim Official Portal Footer */}
+      <footer className="mt-auto bg-white border-t border-[#DDD5C5]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5">
           <p className="text-center text-xs text-[#52606D]">{t.footer_text}</p>
         </div>
       </footer>
@@ -332,149 +357,107 @@ export default function App() {
   );
 }
 
-function HeritageLandmarkPanel({ src, label, variant }) {
-  const [imgLoaded, setImgLoaded] = useState(false);
-
+function ServiceTile({ icon: Icon, title, subtitle, active, onClick }) {
   return (
-    <div className="relative h-full rounded-lg border border-[#E2E5EA]/80 bg-[#F7F6F2] overflow-hidden flex items-end justify-center">
-      <img
-        src={src}
-        alt=""
-        onLoad={() => setImgLoaded(true)}
-        onError={() => setImgLoaded(false)}
-        className={
-          imgLoaded
-            ? "absolute inset-0 w-full h-full object-cover opacity-55 sepia-[0.25]"
-            : "hidden"
-        }
-      />
-
-      {!imgLoaded && <LandmarkIllustration variant={variant} />}
-
-      <span className="relative z-10 w-full text-center py-0.5 px-1.5 text-[10px] font-medium tracking-wide text-[#52606D] bg-[#FCFBF8]/85 border-t border-[#E2E5EA]/60 truncate">
-        {label}
-      </span>
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex items-center gap-3 px-4 py-3 text-left cursor-pointer border-b-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F2B705] ${
+        active
+          ? "bg-[#961E1B] border-b-[#F2B705]"
+          : "bg-[#B82925] border-b-transparent hover:bg-[#961E1B]/80"
+      }`}
+    >
+      <Icon className="w-5 h-5 text-white shrink-0" strokeWidth={1.75} />
+      <div className="min-w-0">
+        <div className="text-xs sm:text-sm font-bold text-white truncate">{title}</div>
+        <div className="text-[11px] text-white/85 truncate">{subtitle}</div>
+      </div>
+    </button>
   );
 }
 
-function LandmarkIllustration({ variant }) {
-  if (variant === "vidhana") {
-    return (
-      <svg
-        viewBox="0 0 180 96"
-        fill="none"
-        className="w-full h-full text-[#B89B6A] opacity-80 p-1.5"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <path d="M12 86 H168 M22 80 H158" stroke="currentColor" strokeWidth="1.2" />
-        <rect x="26" y="52" width="128" height="28" stroke="currentColor" strokeWidth="1.2" />
-        {[38, 52, 66, 114, 128, 142].map((x) => (
-          <line key={x} x1={x} y1="52" x2={x} y2="80" stroke="currentColor" strokeWidth="1" />
-        ))}
-        <rect x="70" y="42" width="40" height="38" stroke="currentColor" strokeWidth="1.3" />
-        <path
-          d="M72 42 C72 24, 82 16, 90 14 C98 16, 108 24, 108 42 Z"
-          stroke="#C99B3B"
-          strokeWidth="1.3"
-        />
-        <line x1="90" y1="14" x2="90" y2="7" stroke="#C83E37" strokeWidth="1.2" />
-        <path d="M32 52 C34 42, 44 42, 46 52" stroke="currentColor" strokeWidth="1.1" />
-        <path d="M134 52 C136 42, 146 42, 148 52" stroke="currentColor" strokeWidth="1.1" />
-      </svg>
-    );
-  }
-
-  if (variant === "mysore") {
-    return (
-      <svg
-        viewBox="0 0 180 96"
-        fill="none"
-        className="w-full h-full text-[#B89B6A] opacity-80 p-1.5"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <path d="M12 86 H168" stroke="currentColor" strokeWidth="1.2" />
-        <rect x="24" y="48" width="132" height="38" stroke="currentColor" strokeWidth="1.2" />
-        {[34, 54, 74, 94, 114, 134].map((x) => (
-          <path
-            key={x}
-            d={`M${x} 86 V68 C${x} 61, ${x + 12} 61, ${x + 12} 68 V86`}
-            stroke="currentColor"
-            strokeWidth="1.1"
-          />
-        ))}
-        <rect x="74" y="34" width="32" height="14" stroke="currentColor" strokeWidth="1.2" />
-        <path
-          d="M76 34 C74 20, 84 14, 90 10 C96 14, 106 20, 104 34 Z"
-          stroke="#C99B3B"
-          strokeWidth="1.35"
-        />
-        <line x1="90" y1="10" x2="90" y2="4" stroke="#C83E37" strokeWidth="1.2" />
-        <path d="M26 48 V36 M34 48 V36 M24 36 C26 29, 34 29, 36 36 Z" stroke="currentColor" strokeWidth="1.1" />
-        <path d="M144 48 V36 M152 48 V36 M142 36 C144 29, 152 29, 154 36 Z" stroke="currentColor" strokeWidth="1.1" />
-      </svg>
-    );
-  }
-
+function BengaluruCivicIllustration() {
   return (
     <svg
-      viewBox="0 0 180 96"
+      viewBox="0 0 640 320"
       fill="none"
-      className="w-full h-full text-[#B89B6A] opacity-80 p-1.5"
+      className="w-full h-full"
       xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="Vidhana Soudha and Bengaluru power grid civic illustration"
     >
-      <path d="M14 86 H166" stroke="currentColor" strokeWidth="1.2" />
-      <rect x="46" y="48" width="88" height="26" stroke="currentColor" strokeWidth="1.3" />
-      {[58, 74, 106, 122].map((x) => (
-        <line key={x} x1={x} y1="48" x2={x} y2="74" stroke="currentColor" strokeWidth="1.1" />
-      ))}
-      <path
-        d="M54 48 L62 36 H118 L126 48 M66 36 L74 25 H106 L114 36 M78 25 L84 16 H96 L102 25"
-        stroke="#C99B3B"
-        strokeWidth="1.2"
-      />
-      <line x1="90" y1="16" x2="90" y2="9" stroke="#C83E37" strokeWidth="1.2" />
-      {[66, 114].map((cx) => (
-        <g key={cx}>
-          <circle cx={cx} cy="77" r="9" stroke="currentColor" strokeWidth="1.3" fill="#F7F6F2" />
-          <circle cx={cx} cy="77" r="2.5" stroke="currentColor" strokeWidth="1.1" />
-          <path
-            d={`M${cx - 6} 77 H${cx + 6} M${cx} 71 V83`}
-            stroke="currentColor"
-            strokeWidth="0.9"
-          />
-        </g>
-      ))}
+      {/* Warm sunlit sky backdrop */}
+      <rect width="640" height="320" fill="#FFF8E1" />
+      <rect y="256" width="640" height="64" fill="#F2EAD3" />
+      <circle cx="520" cy="68" r="34" fill="#F2B705" fillOpacity="0.28" />
+
+      {/* Power grid transmission pylons & distribution lines */}
+      <g stroke="#0D7A73" strokeWidth="1.6" opacity="0.85">
+        <path d="M56 256 L72 96 L88 256 M62 140 H82 M58 188 H86 M48 122 H96 M52 152 H92" />
+        <path d="M552 256 L568 104 L584 256 M558 144 H578 M554 190 H582 M544 126 H592 M548 156 H588" />
+        <path d="M48 122 Q 320 148 544 126" strokeDasharray="4 3" />
+        <path d="M96 122 Q 320 156 592 126" />
+      </g>
+
+      {/* Vidhana Soudha Neo-Dravidian facade in full sandstone & Karnataka gold/crimson */}
+      <g>
+        {/* Steps & plinth */}
+        <rect x="118" y="242" width="404" height="14" fill="#D9C8A9" stroke="#7A1614" strokeWidth="1.5" />
+        <rect x="136" y="230" width="368" height="12" fill="#E6D8BE" stroke="#7A1614" strokeWidth="1.4" />
+        <polygon points="274,242 288,224 352,224 366,242" fill="#EFE4CE" stroke="#7A1614" strokeWidth="1.4" />
+
+        {/* Main wings */}
+        <rect x="140" y="156" width="360" height="74" fill="#FAF2DF" stroke="#7A1614" strokeWidth="1.6" />
+        <line x1="140" y1="180" x2="500" y2="180" stroke="#C99B3B" strokeWidth="1.2" />
+        <line x1="140" y1="205" x2="500" y2="205" stroke="#C99B3B" strokeWidth="1.2" />
+
+        {/* Colonnade pillars */}
+        {[158, 178, 198, 218, 238, 402, 422, 442, 462, 482].map((x) => (
+          <line key={x} x1={x} y1="156" x2={x} y2="230" stroke="#7A1614" strokeWidth="1.4" />
+        ))}
+
+        {/* Central Portico */}
+        <rect x="262" y="138" width="116" height="92" fill="#FFFDF7" stroke="#7A1614" strokeWidth="1.8" />
+        {[276, 294, 312, 328, 346, 364].map((x) => (
+          <line key={x} x1={x} y1="146" x2={x} y2="230" stroke="#7A1614" strokeWidth="1.5" />
+        ))}
+
+        {/* Central Drum & Grand Dome */}
+        <rect x="280" y="110" width="80" height="28" fill="#F2EAD3" stroke="#7A1614" strokeWidth="1.6" />
+        <path
+          d="M276 110 C276 74, 300 54, 320 48 C340 54, 364 74, 364 110 Z"
+          fill="#F2B705"
+          fillOpacity="0.85"
+          stroke="#7A1614"
+          strokeWidth="1.8"
+        />
+        <line x1="320" y1="48" x2="320" y2="28" stroke="#B82925" strokeWidth="2.2" />
+        <circle cx="320" cy="25" r="3.5" fill="#B82925" />
+
+        {/* Flanking Chhatri Domes */}
+        <rect x="160" y="136" width="38" height="20" fill="#F2EAD3" stroke="#7A1614" strokeWidth="1.4" />
+        <path
+          d="M158 136 C160 116, 172 108, 179 106 C186 108, 198 116, 200 136 Z"
+          fill="#E0A31C"
+          stroke="#7A1614"
+          strokeWidth="1.5"
+        />
+        <line x1="179" y1="106" x2="179" y2="96" stroke="#B82925" strokeWidth="1.6" />
+
+        <rect x="442" y="136" width="38" height="20" fill="#F2EAD3" stroke="#7A1614" strokeWidth="1.4" />
+        <path
+          d="M440 136 C442 116, 454 108, 461 106 C468 108, 480 116, 482 136 Z"
+          fill="#E0A31C"
+          stroke="#7A1614"
+          strokeWidth="1.5"
+        />
+        <line x1="461" y1="106" x2="461" y2="96" stroke="#B82925" strokeWidth="1.6" />
+      </g>
+
+      {/* Karnataka Arishina-Kumkuma base rule */}
+      <rect y="308" width="640" height="6" fill="#F2B705" />
+      <rect y="314" width="640" height="6" fill="#B82925" />
     </svg>
-  );
-}
-
-function PipelineStatusPill({ status, t }) {
-  if (status === "live") {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73]">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#0D7A73]" />
-        <span className="hidden sm:inline">{t.status_live}</span>
-        <span className="sm:hidden">{t.status_live_short}</span>
-      </span>
-    );
-  }
-
-  if (status === "checking") {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[#F7F6F2] border border-[#E2E5EA] text-[#52606D]">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#52606D]" />
-        <span className="hidden sm:inline">{t.status_checking}</span>
-        <span className="sm:hidden">{t.status_checking_short}</span>
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[#FFFBEB] border border-[#FDE68A] text-[#B87A14]">
-      <span className="w-1.5 h-1.5 rounded-full bg-[#B87A14]" />
-      <span className="hidden sm:inline">{t.status_standby}</span>
-      <span className="sm:hidden">{t.status_standby_short}</span>
-    </span>
   );
 }

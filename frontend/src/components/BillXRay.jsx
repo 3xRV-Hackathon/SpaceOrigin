@@ -270,18 +270,26 @@ function evaluateChecksum(extracted) {
   };
 }
 
-export default function BillXRay({ lang }) {
+export default function BillXRay({ lang, presetRequest }) {
   const t = STRINGS[lang];
   const fileInputRef = useRef(null);
 
   const [activePreset, setActivePreset] = useState("nov2026");
   const [extractState, setExtractState] = useState(PRESET_BILLS.nov2026.extract);
   const [auditState, setAuditState] = useState(PRESET_BILLS.nov2026.audit);
-  const [presInput, setPresInput] = useState(String(PRESET_BILLS.nov2026.extract.extracted.pres_rdg));
+  const [presInput, setPresInput] = useState(
+    String(PRESET_BILLS.nov2026.extract.extracted.pres_rdg)
+  );
   const [previewUrl, setPreviewUrl] = useState(null);
   const [fileName, setFileName] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    if (presetRequest?.key && PRESET_BILLS[presetRequest.key]) {
+      selectPreset(presetRequest.key);
+    }
+  }, [presetRequest]);
 
   useEffect(() => {
     return () => {
@@ -384,215 +392,209 @@ export default function BillXRay({ lang }) {
   const isChecksumPassed = Boolean(checksum?.passed);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* LEFT COLUMN: Dropzone, 4 Presets, Slip Summary & Checksum Gate */}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* LEFT COLUMN: Dropzone, 4 Presets, Slip Ledger & Checksum Gate */}
       <div className="lg:col-span-5 space-y-4">
-        {/* Upload Dropzone Card */}
-        <section className="bg-white border border-[#E2E5EA] rounded-xl p-5">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm font-bold text-[#1E2A32]">{t.xray_upload_title}</h2>
-            <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F7F6F2] border border-[#E2E5EA] text-[#52606D]">
-              {extractState.model_used}
-            </span>
+        <section className="bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+          <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex items-center justify-between gap-2">
+            <h2 className="font-serif text-base font-semibold text-[#1E2A32]">
+              {t.xray_upload_title}
+            </h2>
+            <span className="font-mono text-[11px] text-[#52606D]">{extractState.model_used}</span>
           </div>
 
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-              const dropped = e.dataTransfer.files?.[0];
-              if (dropped) handleFileUpload(dropped);
-            }}
-            onClick={() => fileInputRef.current?.click()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
+          <div className="p-4">
+            <div
+              onDragOver={(e) => {
                 e.preventDefault();
-                fileInputRef.current?.click();
-              }
-            }}
-            className={`rounded-xl border border-dashed p-4 text-center cursor-pointer transition-colors ${
-              isDragging
-                ? "border-[#0D7A73] bg-[#ECFDF5]/60"
-                : "border-[#E2E5EA] bg-[#F7F6F2]/70 hover:border-[#0D7A73]/60 hover:bg-[#F7F6F2]"
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const chosen = e.target.files?.[0];
-                if (chosen) handleFileUpload(chosen);
+                setIsDragging(true);
               }}
-            />
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                const dropped = e.dataTransfer.files?.[0];
+                if (dropped) handleFileUpload(dropped);
+              }}
+              onClick={() => fileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              className={`rounded-md border border-dashed p-4 text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
+                isDragging
+                  ? "border-[#F2B705] bg-[#FFF8E1]"
+                  : "border-[#DDD5C5] bg-[#FAF7F0] hover:border-[#B82925]/60 hover:bg-[#FFF8E1]/70"
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const chosen = e.target.files?.[0];
+                  if (chosen) handleFileUpload(chosen);
+                }}
+              />
 
-            {previewUrl ? (
-              <div className="flex items-center gap-3 text-left">
-                <img
-                  src={previewUrl}
-                  alt={fileName || "Uploaded BESCOM slip"}
-                  className="w-16 h-16 rounded-lg object-cover border border-[#E2E5EA] shrink-0 bg-white"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1E2A32] truncate">
-                    <FileImage className="w-3.5 h-3.5 text-[#0D7A73] shrink-0" strokeWidth={1.75} />
-                    <span className="truncate">{fileName}</span>
+              {previewUrl ? (
+                <div className="flex items-center gap-3 text-left">
+                  <img
+                    src={previewUrl}
+                    alt={fileName || "Uploaded BESCOM slip"}
+                    className="w-14 h-14 rounded-md object-cover border border-[#DDD5C5] shrink-0 bg-white"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1E2A32] truncate">
+                      <FileImage className="w-3.5 h-3.5 text-[#B82925] shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">{fileName}</span>
+                    </div>
+                    <p className="text-[11px] text-[#52606D] mt-1">
+                      {isLoading ? "Running OCR..." : t.xray_replace_img}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[#52606D] mt-1">
-                    {isLoading ? "Running OCR..." : t.xray_replace_img}
-                  </p>
                 </div>
-              </div>
-            ) : (
-              <div className="py-2 flex flex-col items-center">
-                <div className="w-9 h-9 rounded-lg bg-white border border-[#E2E5EA] flex items-center justify-center mb-2">
-                  <Upload className="w-4 h-4 text-[#0D7A73]" strokeWidth={1.75} />
+              ) : (
+                <div className="py-2 flex flex-col items-center">
+                  <Upload className="w-4 h-4 text-[#B82925] mb-1.5" strokeWidth={1.75} />
+                  <p className="text-xs font-semibold text-[#1E2A32]">{t.xray_dropzone_prompt}</p>
+                  <p className="text-[11px] text-[#52606D] mt-0.5">{t.xray_dropzone_hint}</p>
                 </div>
-                <p className="text-xs font-semibold text-[#1E2A32]">{t.xray_dropzone_prompt}</p>
-                <p className="text-[11px] text-[#52606D] mt-0.5">{t.xray_dropzone_hint}</p>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          {/* 4 Instant Demo Preset Buttons */}
-          <div className="mt-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#52606D] mb-2">
-              {t.xray_presets_label}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <PresetButton
-                active={activePreset === "nov2026"}
-                onClick={() => selectPreset("nov2026")}
-                label={t.preset_nov_2026}
-                accent="teal"
-              />
-              <PresetButton
-                active={activePreset === "ocrTypo"}
-                onClick={() => selectPreset("ocrTypo")}
-                label={t.preset_ocr_typo}
-                accent="amber"
-              />
-              <PresetButton
-                active={activePreset === "delayed38"}
-                onClick={() => selectPreset("delayed38")}
-                label={t.preset_delayed_38}
-                accent="crimson"
-              />
-              <PresetButton
-                active={activePreset === "lateDue"}
-                onClick={() => selectPreset("lateDue")}
-                label={t.preset_late_due}
-                accent="crimson"
-              />
+            {/* 4 Instant Demo Preset Buttons */}
+            <div className="mt-4 pt-3.5 border-t border-[#DDD5C5]">
+              <p className="text-xs font-semibold text-[#52606D] mb-2">{t.xray_presets_label}</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <PresetButton
+                  active={activePreset === "nov2026"}
+                  onClick={() => selectPreset("nov2026")}
+                  label={t.preset_nov_2026}
+                />
+                <PresetButton
+                  active={activePreset === "ocrTypo"}
+                  onClick={() => selectPreset("ocrTypo")}
+                  label={t.preset_ocr_typo}
+                />
+                <PresetButton
+                  active={activePreset === "delayed38"}
+                  onClick={() => selectPreset("delayed38")}
+                  label={t.preset_delayed_38}
+                />
+                <PresetButton
+                  active={activePreset === "lateDue"}
+                  onClick={() => selectPreset("lateDue")}
+                  label={t.preset_late_due}
+                />
+              </div>
             </div>
           </div>
         </section>
 
         {/* Extracted Slip Fields & Red Checksum Gate */}
-        <section
-          className={`bg-white rounded-xl p-5 border ${
-            isChecksumPassed ? "border-[#E2E5EA]" : "border-[#FECACA]"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E2E5EA]">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#52606D]">
+        <section className="bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+          <div
+            className={`px-4 py-2.5 border-b flex items-center justify-between gap-2 ${
+              isChecksumPassed
+                ? "bg-[#FFF8E1] border-[#DDD5C5] text-[#1E2A32]"
+                : "bg-[#B82925] border-[#961E1B] text-white"
+            }`}
+          >
+            <span className="font-mono text-xs font-semibold">
               {t.xray_meta_tariff}: LT-1
             </span>
             {isChecksumPassed ? (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D7A73] bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 rounded-full">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D7A73]">
                 <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>{t.xray_checksum_passed}</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C83E37] bg-[#FEF2F2] border border-[#FECACA] px-2.5 py-0.5 rounded-full">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
                 <ShieldAlert className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>{t.ocr_mismatch_title}</span>
               </span>
             )}
           </div>
 
-          <dl className="mt-3.5 grid grid-cols-2 gap-2.5 text-xs">
-            <div className="rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] px-3 py-2 col-span-2 flex items-center justify-between">
-              <dt className="text-[#52606D]">{t.xray_meta_period}</dt>
-              <dd className="font-mono font-semibold text-[#1E2A32]">
-                {ext.bill_period_start} → {ext.bill_period_end} ({ext.cycle_days} {t.xray_meta_days})
-              </dd>
-            </div>
-            <div className="rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] px-3 py-2">
-              <dt className="text-[11px] text-[#52606D]">{t.xray_meta_sanc}</dt>
-              <dd className="font-mono font-semibold text-[#1E2A32] mt-0.5">
-                {ext.sanc_load_kw.toFixed(1)} kW
-              </dd>
-            </div>
-            <div className="rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] px-3 py-2">
-              <dt className="text-[11px] text-[#52606D]">{t.xray_meta_md}</dt>
-              <dd className="font-mono font-semibold text-[#1E2A32] mt-0.5">
-                {ext.recorded_md_kw.toFixed(1)} kW
-              </dd>
-            </div>
-            <div className="rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] px-3 py-2">
-              <dt className="text-[11px] text-[#52606D]">{t.xray_meta_prev}</dt>
-              <dd className="font-mono font-semibold text-[#1E2A32] mt-0.5">{ext.prev_rdg}</dd>
-            </div>
-            <div className="rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] px-3 py-2">
-              <dt className="text-[11px] text-[#52606D]">{t.xray_meta_billed}</dt>
-              <dd className="font-mono font-semibold text-[#1E2A32] mt-0.5">
-                {ext.billed_units.toFixed(1)} u
-              </dd>
-            </div>
-          </dl>
-
-          {/* Editable Present Reading + Red Checksum Gate */}
-          <div
-            className={`mt-3.5 rounded-lg p-3.5 border ${
-              isChecksumPassed
-                ? "bg-[#ECFDF5]/60 border-[#A7F3D0]"
-                : "bg-[#FEF2F2] border-[#FECACA]"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                htmlFor="pres-reading-input"
-                className="text-xs font-semibold text-[#1E2A32]"
-              >
-                {t.xray_meta_pres}
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="pres-reading-input"
-                  type="number"
-                  value={presInput}
-                  onChange={(e) => applyPresentReading(e.target.value)}
-                  className={`w-28 font-mono text-sm font-semibold px-2.5 py-1 rounded-md bg-white border focus:outline-none ${
-                    isChecksumPassed
-                      ? "border-[#A7F3D0] text-[#0D7A73]"
-                      : "border-[#C83E37] text-[#C83E37]"
-                  }`}
-                />
-                {!isChecksumPassed && (
-                  <button
-                    type="button"
-                    onClick={() => applyPresentReading(ext.prev_rdg + ext.billed_units)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold bg-[#C83E37] text-white hover:bg-[#B0342D] cursor-pointer"
-                  >
-                    <Wrench className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    <span>{t.xray_fix_to}</span>
-                  </button>
-                )}
+          <div className="p-4">
+            <dl className="grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2 col-span-2 flex items-center justify-between">
+                <dt className="text-[#52606D]">{t.xray_meta_period}</dt>
+                <dd className="font-mono font-semibold text-[#1E2A32]">
+                  {ext.bill_period_start} → {ext.bill_period_end} ({ext.cycle_days} {t.xray_meta_days})
+                </dd>
               </div>
-            </div>
+              <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
+                <dt className="text-[11px] text-[#52606D]">{t.xray_meta_sanc}</dt>
+                <dd className="font-mono font-semibold text-[#1E2A32] mt-0.5">
+                  {ext.sanc_load_kw.toFixed(1)} kW
+                </dd>
+              </div>
+              <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
+                <dt className="text-[11px] text-[#52606D]">{t.xray_meta_md}</dt>
+                <dd className="font-mono font-semibold text-[#1E2A32] mt-0.5">
+                  {ext.recorded_md_kw.toFixed(1)} kW
+                </dd>
+              </div>
+              <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
+                <dt className="text-[11px] text-[#52606D]">{t.xray_meta_prev}</dt>
+                <dd className="font-mono font-semibold text-[#1E2A32] mt-0.5">{ext.prev_rdg}</dd>
+              </div>
+              <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
+                <dt className="text-[11px] text-[#52606D]">{t.xray_meta_billed}</dt>
+                <dd className="font-mono font-semibold text-[#1E2A32] mt-0.5">
+                  {ext.billed_units.toFixed(1)} u
+                </dd>
+              </div>
+            </dl>
 
-            {!isChecksumPassed && checksum?.errors?.length > 0 && (
-              <p className="mt-2 text-xs font-medium text-[#C83E37]">{checksum.errors[0]}</p>
-            )}
+            {/* Editable Present Reading + Red Checksum Gate */}
+            <div
+              className={`mt-3.5 rounded-md p-3.5 border ${
+                isChecksumPassed
+                  ? "bg-[#ECFDF5] border-[#A7F3D0]"
+                  : "bg-[#FEF2F2] border-[#FECACA]"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="pres-reading-input" className="text-xs font-semibold text-[#1E2A32]">
+                  {t.xray_meta_pres}
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="pres-reading-input"
+                    type="number"
+                    value={presInput}
+                    onChange={(e) => applyPresentReading(e.target.value)}
+                    className={`w-28 font-mono text-sm font-semibold px-2.5 py-1 rounded-md bg-white border focus:outline-none focus:ring-2 focus:ring-[#F2B705] ${
+                      isChecksumPassed
+                        ? "border-[#A7F3D0] text-[#0D7A73]"
+                        : "border-[#C83E37] text-[#C83E37]"
+                    }`}
+                  />
+                  {!isChecksumPassed && (
+                    <button
+                      type="button"
+                      onClick={() => applyPresentReading(ext.prev_rdg + ext.billed_units)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold bg-[#B82925] text-white hover:bg-[#961E1B] border border-[#F2B705]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705]"
+                    >
+                      <Wrench className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>{t.xray_fix_to}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {!isChecksumPassed && checksum?.errors?.length > 0 && (
+                <p className="mt-2 text-xs font-medium text-[#C83E37]">{checksum.errors[0]}</p>
+              )}
+            </div>
           </div>
         </section>
       </div>
@@ -600,231 +602,243 @@ export default function BillXRay({ lang }) {
       {/* RIGHT COLUMN: Renders ONLY after Checksum passes */}
       <div className="lg:col-span-7 space-y-4">
         {!isChecksumPassed ? (
-          <section className="bg-white border border-dashed border-[#FECACA] rounded-xl p-8 text-center">
-            <div className="w-10 h-10 rounded-full bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-center mx-auto mb-3">
-              <Lock className="w-4 h-4 text-[#C83E37]" strokeWidth={1.75} />
+          <section className="bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+            <div className="bg-[#B82925] px-4 py-2.5 text-white flex items-center gap-2">
+              <Lock className="w-4 h-4" strokeWidth={1.75} />
+              <span className="font-serif text-sm font-semibold">{t.xray_gate_locked_title}</span>
             </div>
-            <h3 className="text-sm font-bold text-[#1E2A32]">{t.xray_gate_locked_title}</h3>
-            <p className="text-xs text-[#52606D] mt-1.5 max-w-md mx-auto leading-relaxed">
-              {t.xray_gate_locked_desc}
-            </p>
+            <div className="p-8 text-center">
+              <p className="text-xs text-[#52606D] max-w-md mx-auto leading-relaxed">
+                {t.xray_gate_locked_desc}
+              </p>
+            </div>
           </section>
         ) : (
           <>
             {/* 1. Verdict Header Card */}
-            <section
-              className={`animate-fade-in-up bg-white rounded-xl p-5 border ${
-                auditState.status === "VALID" ? "border-[#A7F3D0]" : "border-[#FECACA]"
-              }`}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold font-mono ${
-                      auditState.status === "VALID"
-                        ? "bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73]"
-                        : "bg-[#FEF2F2] border border-[#FECACA] text-[#C83E37]"
-                    }`}
-                  >
-                    {auditState.status === "VALID" ? (
-                      <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    ) : (
-                      <AlertCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    )}
-                    <span>
-                      {auditState.status === "VALID"
-                        ? `${t.verdict_badge_valid} · Δ = ₹${auditState.delta_rupees.toFixed(2)}`
-                        : `${t.verdict_badge_flagged} · Δ = ₹${auditState.delta_rupees.toFixed(2)}`}
-                    </span>
+            <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+              <div
+                className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${
+                  auditState.status === "VALID"
+                    ? "bg-[#FFF8E1] border-[#DDD5C5]"
+                    : "bg-[#B82925] border-[#961E1B] text-white"
+                }`}
+              >
+                <div
+                  className={`inline-flex items-center gap-1.5 text-xs font-bold font-mono ${
+                    auditState.status === "VALID" ? "text-[#0D7A73]" : "text-white"
+                  }`}
+                >
+                  {auditState.status === "VALID" ? (
+                    <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+                  ) : (
+                    <AlertCircle className="w-4 h-4" strokeWidth={1.75} />
+                  )}
+                  <span>
+                    {auditState.status === "VALID"
+                      ? `${t.verdict_badge_valid} · Δ = ₹${auditState.delta_rupees.toFixed(2)}`
+                      : `${t.verdict_badge_flagged} · Δ = ₹${auditState.delta_rupees.toFixed(2)}`}
                   </span>
+                </div>
 
-                  <h2 className="text-base sm:text-lg font-bold text-[#1E2A32] mt-2.5">
+                {auditState.status === "VALID" && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73]">
+                    {t.verdict_valid_badge}
+                  </span>
+                )}
+              </div>
+
+              <div className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h2 className="font-serif text-lg sm:text-xl font-semibold text-[#1E2A32]">
                     {auditState.status === "VALID" ? t.valid_bill : t.flagged_bill}
                   </h2>
-                </div>
 
-                <div className="text-right">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#52606D] block">
-                    {t.verdict_printed}
-                  </span>
-                  <span className="font-mono text-2xl font-bold text-[#1E2A32]">
-                    ₹{auditState.printed_net_payable.toFixed(2)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-4 grid grid-cols-3 gap-2.5 text-xs">
-                <div className="rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] px-3 py-2">
-                  <span className="text-[11px] text-[#52606D] block">{t.verdict_reconciled}</span>
-                  <span className="font-mono font-semibold text-[#1E2A32]">
-                    ₹{auditState.reconciled_total.toFixed(2)}
-                  </span>
-                </div>
-                <div className="rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] px-3 py-2">
-                  <span className="text-[11px] text-[#52606D] block">{t.verdict_printed}</span>
-                  <span className="font-mono font-semibold text-[#1E2A32]">
-                    ₹{auditState.printed_net_payable.toFixed(2)}
-                  </span>
-                </div>
-                <div className="rounded-lg bg-[#F7F6F2] border border-[#E2E5EA] px-3 py-2">
-                  <span className="text-[11px] text-[#52606D] block">{t.verdict_delta}</span>
-                  <span className="font-mono font-semibold text-[#0D7A73]">
-                    ₹{auditState.delta_rupees.toFixed(2)}
-                  </span>
-                </div>
-              </div>
-
-              {auditState.status === "VALID" && (
-                <div className="mt-3.5 flex items-start gap-2 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-2.5 text-xs text-[#0D7A73]">
-                  <Info className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
-                  <span>{t.no_dispute_note}</span>
-                </div>
-              )}
-
-              {/* Due-Date Audit Strip when present */}
-              {auditState.due_date_audit && (
-                <div className="mt-3.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#C83E37]">
-                      {t.due_audit_title}
+                  <div className="text-right">
+                    <span className="text-xs font-medium text-[#52606D] block">
+                      {t.verdict_printed}
                     </span>
-                    <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-white border border-[#FECACA] text-[#C83E37]">
-                      {auditState.due_date_audit.status}
+                    <span className="font-mono text-2xl font-bold text-[#1E2A32]">
+                      ₹{auditState.printed_net_payable.toFixed(2)}
                     </span>
                   </div>
-                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                    <div>
-                      <span className="text-[11px] text-[#52606D] block">{t.due_issue_date}</span>
-                      <span className="font-mono font-semibold text-[#1E2A32]">
-                        {auditState.due_date_audit.bill_issue_date}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#52606D] block">{t.due_printed_due}</span>
-                      <span className="font-mono font-semibold text-[#C83E37]">
-                        {auditState.due_date_audit.due_date}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#52606D] block">{t.due_lawful_min}</span>
-                      <span className="font-mono font-semibold text-[#0D7A73]">
-                        {auditState.due_date_audit.lawful_min_due_date}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#52606D] block">
-                        {t.due_contestable_int}
-                      </span>
-                      <span className="font-mono font-semibold text-[#C83E37]">
-                        ₹{auditState.due_date_audit.contestable_interest_inr.toFixed(2)}
-                      </span>
-                    </div>
+                </div>
+
+                <div className="mt-4 grid grid-cols-3 gap-2.5 text-xs">
+                  <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
+                    <span className="text-[11px] text-[#52606D] block">{t.verdict_reconciled}</span>
+                    <span className="font-mono font-semibold text-[#1E2A32]">
+                      ₹{auditState.reconciled_total.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
+                    <span className="text-[11px] text-[#52606D] block">{t.verdict_printed}</span>
+                    <span className="font-mono font-semibold text-[#1E2A32]">
+                      ₹{auditState.printed_net_payable.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3 py-2">
+                    <span className="text-[11px] text-[#52606D] block">{t.verdict_delta}</span>
+                    <span className="font-mono font-semibold text-[#0D7A73]">
+                      ₹{auditState.delta_rupees.toFixed(2)}
+                    </span>
                   </div>
                 </div>
-              )}
+
+                {auditState.status === "VALID" && (
+                  <div className="mt-3.5 flex items-start gap-2 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-2.5 text-xs text-[#0D7A73]">
+                    <Info className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                    <span>{t.no_dispute_note}</span>
+                  </div>
+                )}
+
+                {auditState.due_date_audit && (
+                  <div className="mt-3.5 rounded-md bg-[#FFF8E1] border border-[#DDD5C5] border-l-4 border-l-[#F2B705] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#B82925]">{t.due_audit_title}</span>
+                      <span className="font-mono text-[11px] font-semibold text-[#B82925]">
+                        {auditState.due_date_audit.status}
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                      <div>
+                        <span className="text-[11px] text-[#52606D] block">{t.due_issue_date}</span>
+                        <span className="font-mono font-semibold text-[#1E2A32]">
+                          {auditState.due_date_audit.bill_issue_date}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#52606D] block">{t.due_printed_due}</span>
+                        <span className="font-mono font-semibold text-[#C83E37]">
+                          {auditState.due_date_audit.due_date}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#52606D] block">{t.due_lawful_min}</span>
+                        <span className="font-mono font-semibold text-[#0D7A73]">
+                          {auditState.due_date_audit.lawful_min_due_date}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#52606D] block">
+                          {t.due_contestable_int}
+                        </span>
+                        <span className="font-mono font-semibold text-[#C83E37]">
+                          ₹{auditState.due_date_audit.contestable_interest_inr.toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </section>
 
             {/* 2. Smooth Animated 3-Segment Proportional Horizontal Waterfall Bar */}
-            <section className="animate-fade-in-up bg-white border border-[#E2E5EA] rounded-xl p-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3.5">
+            <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+              <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex flex-wrap items-baseline justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-[#1E2A32]">{t.waterfall_title}</h3>
-                  <p className="text-xs text-[#52606D] mt-0.5">{t.waterfall_subtitle}</p>
+                  <h3 className="font-serif text-base font-semibold text-[#1E2A32]">
+                    {t.waterfall_title}
+                  </h3>
+                  <p className="text-xs text-[#52606D]">{t.waterfall_subtitle}</p>
                 </div>
-                <span className="font-mono text-xs text-[#52606D]">
+                <span className="font-mono text-xs font-semibold text-[#1E2A32]">
                   100.0% · ₹{auditState.reconciled_total.toFixed(2)}
                 </span>
               </div>
 
-              {/* Horizontal Proportional Bar */}
-              <div
-                className="w-full h-4 rounded-full overflow-hidden flex bg-[#F7F6F2] border border-[#E2E5EA]"
-                role="img"
-                aria-label="Proportional BESCOM bill breakdown"
-              >
-                {auditState.waterfall.map((seg) => {
-                  const palette = SEGMENT_COLORS[seg.color] || SEGMENT_COLORS.teal;
-                  return (
-                    <div
-                      key={seg.key}
-                      style={{ width: `${seg.pct}%` }}
-                      className={`${palette.bar} h-full transition-all duration-500 ease-out`}
-                      title={`${t[seg.key]}: ₹${seg.amount.toFixed(2)} (${seg.pct.toFixed(1)}%)`}
-                    />
-                  );
-                })}
-              </div>
+              <div className="p-5">
+                <div
+                  className="w-full h-3.5 rounded-sm overflow-hidden flex bg-[#FAF7F0] border border-[#DDD5C5]"
+                  role="img"
+                  aria-label="Proportional BESCOM bill breakdown"
+                >
+                  {auditState.waterfall.map((seg) => {
+                    const palette = SEGMENT_COLORS[seg.color] || SEGMENT_COLORS.teal;
+                    return (
+                      <div
+                        key={seg.key}
+                        style={{ width: `${seg.pct}%` }}
+                        className={`${palette.bar} h-full transition-all duration-500 ease-out`}
+                        title={`${t[seg.key]}: ₹${seg.amount.toFixed(2)} (${seg.pct.toFixed(1)}%)`}
+                      />
+                    );
+                  })}
+                </div>
 
-              {/* Line-by-Line Breakdown Rows */}
-              <div className="mt-4 divide-y divide-[#E2E5EA] border border-[#E2E5EA] rounded-lg overflow-hidden">
-                {auditState.waterfall.map((seg) => {
-                  const palette = SEGMENT_COLORS[seg.color] || SEGMENT_COLORS.teal;
-                  return (
-                    <div
-                      key={seg.key}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-white text-xs"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${palette.dot}`} />
-                        <span className="font-medium text-[#1E2A32] truncate">{t[seg.key]}</span>
+                <div className="mt-4 divide-y divide-[#DDD5C5] border border-[#DDD5C5] rounded-md overflow-hidden">
+                  {auditState.waterfall.map((seg) => {
+                    const palette = SEGMENT_COLORS[seg.color] || SEGMENT_COLORS.teal;
+                    return (
+                      <div
+                        key={seg.key}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-white text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className={`w-2.5 h-2.5 rounded-xs shrink-0 ${palette.dot}`} />
+                          <span className="font-medium text-[#1E2A32] truncate">{t[seg.key]}</span>
+                        </div>
+                        <div className="flex items-center gap-4 shrink-0 font-mono">
+                          <span className={`font-semibold ${palette.text}`}>
+                            {seg.pct.toFixed(1)}%
+                          </span>
+                          <span className="font-bold text-[#1E2A32] w-20 text-right">
+                            ₹{seg.amount.toFixed(2)}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-4 shrink-0 font-mono">
-                        <span className={`font-semibold ${palette.text}`}>
-                          {seg.pct.toFixed(1)}%
-                        </span>
-                        <span className="font-bold text-[#1E2A32] w-20 text-right">
-                          ₹{seg.amount.toFixed(2)}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </section>
 
             {/* 3. Bonus Sanctioned Load Right-Sizing Card */}
             {auditState.load_rightsizing?.over_sanctioned === true && (
-              <section className="animate-fade-in-up bg-white border border-[#FDE68A] rounded-xl p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] flex items-center justify-center shrink-0 mt-0.5">
-                      <Sparkles className="w-4 h-4 text-[#B87A14]" strokeWidth={1.75} />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-[#1E2A32]">{t.load_savings}</h3>
-                      <p className="text-xs text-[#52606D] mt-0.5">
-                        {t.xray_meta_sanc}:{" "}
-                        <span className="font-mono font-semibold text-[#1E2A32]">
-                          {auditState.load_rightsizing.sanc_kw.toFixed(1)} kW
-                        </span>{" "}
-                        vs {t.xray_meta_md}:{" "}
-                        <span className="font-mono font-semibold text-[#0D7A73]">
-                          {auditState.load_rightsizing.recorded_md_kw.toFixed(1)} kW
-                        </span>{" "}
-                        ({t.rightsizing_excess}:{" "}
-                        <span className="font-mono font-semibold text-[#B87A14]">
-                          {auditState.load_rightsizing.excess_kw.toFixed(1)} kW
-                        </span>
-                        )
-                      </p>
-                    </div>
+              <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+                <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#B87A14]" strokeWidth={1.75} />
+                    <h3 className="font-serif text-base font-semibold text-[#1E2A32]">
+                      {t.load_savings}
+                    </h3>
                   </div>
-
-                  <div className="rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-3 py-1.5 text-right">
-                    <span className="text-[11px] font-semibold text-[#B87A14] block">
-                      {t.rightsizing_save_prefix}
-                    </span>
-                    <span className="font-mono text-sm font-bold text-[#1E2A32]">
-                      ₹{auditState.load_rightsizing.annual_savings_min.toLocaleString("en-IN")} – ₹
-                      {auditState.load_rightsizing.annual_savings_max.toLocaleString("en-IN")}{" "}
-                      <span className="font-sans text-xs font-medium text-[#52606D]">
-                        {t.rightsizing_per_year}
-                      </span>
-                    </span>
-                  </div>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73]">
+                    {t.rightsizing_save_prefix}
+                  </span>
                 </div>
 
-                <p className="mt-3 text-xs text-[#52606D] leading-relaxed">{t.rightsizing_note}</p>
+                <div className="p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <p className="text-xs text-[#52606D]">
+                      {t.xray_meta_sanc}:{" "}
+                      <span className="font-mono font-semibold text-[#1E2A32]">
+                        {auditState.load_rightsizing.sanc_kw.toFixed(1)} kW
+                      </span>{" "}
+                      vs {t.xray_meta_md}:{" "}
+                      <span className="font-mono font-semibold text-[#0D7A73]">
+                        {auditState.load_rightsizing.recorded_md_kw.toFixed(1)} kW
+                      </span>{" "}
+                      ({t.rightsizing_excess}:{" "}
+                      <span className="font-mono font-semibold text-[#B87A14]">
+                        {auditState.load_rightsizing.excess_kw.toFixed(1)} kW
+                      </span>
+                      )
+                    </p>
+
+                    <div className="rounded-md bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1.5 text-right">
+                      <span className="font-mono text-sm font-bold text-[#0D7A73]">
+                        ₹{auditState.load_rightsizing.annual_savings_min.toLocaleString("en-IN")} – ₹
+                        {auditState.load_rightsizing.annual_savings_max.toLocaleString("en-IN")}{" "}
+                        <span className="font-sans text-xs font-medium text-[#52606D]">
+                          {t.rightsizing_per_year}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="mt-3 text-xs text-[#52606D] leading-relaxed">{t.rightsizing_note}</p>
+                </div>
               </section>
             )}
 
@@ -841,22 +855,15 @@ export default function BillXRay({ lang }) {
   );
 }
 
-function PresetButton({ active, onClick, label, accent }) {
-  const activeStyle =
-    accent === "crimson"
-      ? "bg-[#FEF2F2] border-[#FECACA] text-[#C83E37]"
-      : accent === "amber"
-        ? "bg-[#FFFBEB] border-[#FDE68A] text-[#B87A14]"
-        : "bg-[#ECFDF5] border-[#A7F3D0] text-[#0D7A73]";
-
+function PresetButton({ active, onClick, label }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`text-left px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+      className={`text-left px-3 py-2 rounded-md border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] ${
         active
-          ? activeStyle
-          : "bg-[#F7F6F2] border-[#E2E5EA] text-[#1E2A32] hover:bg-white"
+          ? "bg-[#B82925] border-[#B82925] text-white hover:bg-[#961E1B]"
+          : "bg-[#FAF7F0] border-[#DDD5C5] text-[#1E2A32] hover:bg-[#FFF8E1]"
       }`}
     >
       {label}
