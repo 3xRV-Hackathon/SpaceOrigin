@@ -11,6 +11,7 @@ import {
   Zap,
 } from "lucide-react";
 import BillXRay from "./components/BillXRay";
+import Headroom from "./components/Headroom";
 import { STRINGS } from "./i18n/strings";
 
 const NAV_TABS = [
@@ -321,6 +322,10 @@ export default function App() {
         {activeTab === "xray" ? (
           <div key="xray" role="tabpanel" className="animate-fade-in-up">
             <BillXRay lang={lang} presetRequest={presetRequest} />
+          </div>
+        ) : activeTab === "forecaster" ? (
+          <div key="forecaster" role="tabpanel" className="animate-fade-in-up">
+            <Headroom lang={lang} />
           </div>
         ) : (
           <section
