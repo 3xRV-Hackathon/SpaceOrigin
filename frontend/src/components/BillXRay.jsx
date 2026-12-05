@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  CalendarClock,
   CheckCircle2,
   FileImage,
   Info,
   Lock,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Upload,
   Wrench,
@@ -60,6 +62,98 @@ const MOCK_AUDIT_VALID = {
     { key: "true_up", amount: 269.59, pct: 35.1, color: "amber" },
     { key: "actual_usage", amount: 48.1, pct: 6.3, color: "teal" },
   ],
+  responsibility: {
+    primary_owner: "YOUR_SIDE",
+    bescom_issues: [],
+    user_side_actions: [
+      {
+        title_en: "Sanctioned Load Oversized by 2.0 kW",
+        title_kn: "ಮಂಜೂರಾದ ಲೋಡ್ 2.0 kW ಹೆಚ್ಚಾಗಿದೆ",
+        detail_en:
+          "Your sanctioned load is 3.0 kW while Recorded Maximum Demand (MD) was only 1.0 kW, adding ₹300/month in unused fixed charges.",
+        detail_kn:
+          "ನಿಮ್ಮ ಮಂಜೂರಾದ ಲೋಡ್ 3.0 kW ಆಗಿದ್ದರೂ ದಾಖಲಾದ ಗರಿಷ್ಠ ಬೇಡಿಕೆ (MD) ಕೇವಲ 1.0 kW ಆಗಿದೆ; ಇದರಿಂದ ತಿಂಗಳಿಗೆ ₹300 ಹೆಚ್ಚುವರಿ ನಿಗದಿತ ಶುಲ್ಕ ಬರುತ್ತಿದೆ.",
+        action_en: "Apply for load reduction to 1.0–1.5 kW on BESCOM Mithra to save ₹1,800–₹3,600/yr.",
+        action_kn: "ವರ್ಷಕ್ಕೆ ₹1,800–₹3,600 ಉಳಿಸಲು ಬೆಸ್ಕಾಂ ಮಿತ್ರದಲ್ಲಿ ಲೋಡ್ ಅನ್ನು 1.0–1.5 kW ಗೆ ಇಳಿಸಲು ಅರ್ಜಿ ಸಲ್ಲಿಸಿ.",
+      },
+    ],
+    kerc_policy_notes: [
+      {
+        title_en: "FY25 Retrospective True-Up Recovery (₹269.59)",
+        title_kn: "FY25 ಹಿಂದಿನ ವರ್ಷದ ಟ್ರೂ-ಅಪ್ ವಸೂಲಿ (₹269.59)",
+        detail_en:
+          "₹247.33 True-Up Energy + ₹22.26 Tax is a KERC-approved FY25 gap recovery applied uniformly across LT-1 consumers—not a meter error.",
+        detail_kn:
+          "₹247.33 ಟ್ರೂ-ಅಪ್ ಶುಲ್ಕ + ₹22.26 ತೆರಿಗೆಯು KERC ಅನುಮೋದಿತ FY25 ವಸೂಲಿಯಾಗಿದ್ದು, ಮೀಟರ್ ದೋಷವಲ್ಲ.",
+        action_en: "No complaint required; bill reconciles within ₹0.31 rounding.",
+        action_kn: "ದೂರು ಅಗತ್ಯವಿಲ್ಲ; ಬಿಲ್ ₹0.31 ವ್ಯತ್ಯಾಸದೊಳಗೆ ನಿಖರವಾಗಿ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.",
+      },
+    ],
+  },
+  line_items: [
+    {
+      label_en: "Fixed Load Charge",
+      label_kn: "ನಿಗದಿತ ಲೋಡ್ ಶುಲ್ಕ",
+      meaning_en: "Monthly base fee per kW of sanctioned load regardless of units consumed.",
+      meaning_kn: "ಬಳಸಿದ ಯೂನಿಟ್‌ಗಳಿಗೆ ಸಂಬಂಧಿಸದೆ ಮಂಜೂರಾದ ಪ್ರತಿ kW ಲೋಡ್‌ಗೆ ವಿಧಿಸುವ ಮಾಸಿಕ ಮೂಲ ಶುಲ್ಕ.",
+      formula: "3.0 kW × ₹150.00/kW",
+      amount: 450.0,
+      status: "VALID",
+    },
+    {
+      label_en: "Actual Energy Charge",
+      label_kn: "ನಿಜವಾದ ವಿದ್ಯುತ್ ಬಳಕೆ ಶುಲ್ಕ",
+      meaning_en: "Direct cost of the 7.0 units recorded on your meter this cycle.",
+      meaning_kn: "ಈ ತಿಂಗಳು ಮೀಟರ್‌ನಲ್ಲಿ ದಾಖಲಾದ 7.0 ಯೂನಿಟ್‌ಗಳ ನೇರ ವಿದ್ಯುತ್ ವೆಚ್ಚ.",
+      formula: "7.0 u × ₹6.15/u",
+      amount: 43.05,
+      status: "VALID",
+    },
+    {
+      label_en: "FPPCA Fuel Surcharge",
+      label_kn: "FPPCA ಇಂಧನ ಹೊಂದಾಣಿಕೆ ಶುಲ್ಕ",
+      meaning_en: "Monthly fuel-price adjustment rate notified by KERC for Nov 2026.",
+      meaning_kn: "ನವೆಂಬರ್ 2026 ಕ್ಕೆ KERC ನಿಗದಿಪಡಿಸಿದ ಇಂಧನ ವೆಚ್ಚ ಹೊಂದಾಣಿಕೆ ದರ.",
+      formula: "7.0 u × ₹0.20/u",
+      amount: 1.4,
+      status: "VALID",
+    },
+    {
+      label_en: "Electricity Duty / Tax",
+      label_kn: "ವಿದ್ಯುತ್ ತೆರಿಗೆ",
+      meaning_en: "9% Karnataka state electricity duty levied on current energy charges.",
+      meaning_kn: "ಪ್ರಸ್ತುತ ವಿದ್ಯುತ್ ಬಳಕೆ ಶುಲ್ಕದ ಮೇಲೆ 9% ರಾಜ್ಯ ವಿದ್ಯುತ್ ತೆರಿಗೆ.",
+      formula: "9% × ₹40.55 base",
+      amount: 3.65,
+      status: "VALID",
+    },
+    {
+      label_en: "FY25 True-Up Energy Recovery",
+      label_kn: "FY25 ಟ್ರೂ-ಅಪ್ ವಿದ್ಯುತ್ ವಸೂಲಿ",
+      meaning_en: "Retrospective KERC tariff gap recovery from FY 2024-25.",
+      meaning_kn: "FY 2024-25 ರ KERC ಅನುಮೋದಿತ ದರ ವ್ಯತ್ಯಾಸದ ಹಿಂದಿನ ವಸೂಲಿ.",
+      formula: "KERC True-Up Order",
+      amount: 247.33,
+      status: "KERC_POLICY",
+    },
+    {
+      label_en: "FY25 True-Up Tax",
+      label_kn: "FY25 ಟ್ರೂ-ಅಪ್ ತೆರಿಗೆ",
+      meaning_en: "Statutory 9% electricity tax computed on the FY25 True-Up component.",
+      meaning_kn: "FY25 ಟ್ರೂ-ಅಪ್ ಶುಲ್ಕದ ಮೇಲೆ ವಿಧಿಸಲಾದ 9% ಕಾನೂನುಬದ್ಧ ತೆರಿಗೆ.",
+      formula: "9% × ₹247.33",
+      amount: 22.26,
+      status: "KERC_POLICY",
+    },
+  ],
+  due_date_audit: {
+    status: "COMPLIANT",
+    violation: false,
+    bill_issue_date: "2026-11-13",
+    due_date: "2026-11-28",
+    printed_due_label: "28 Nov 2026",
+    clear_days: 15,
+  },
   load_rightsizing: {
     over_sanctioned: true,
     sanc_kw: 3.0,
@@ -83,6 +177,82 @@ const MOCK_AUDIT_ANOMALY = {
     { key: "true_up", amount: 0.0, pct: 0.0, color: "amber" },
     { key: "actual_usage", amount: 1516.18, pct: 83.5, color: "teal" },
   ],
+  responsibility: {
+    primary_owner: "BESCOM_ISSUE",
+    bescom_issues: [
+      {
+        title_en: "Delayed 38-Day Cycle Triggered 200-Unit Cliff",
+        title_kn: "38-ದಿನದ ವಿಳಂಬಿತ ಬಿಲ್ ಚಕ್ರದಿಂದ 200-ಯೂನಿಟ್ ಮಿತಿ ಉಲ್ಲಂಘನೆ",
+        detail_en:
+          "Because BESCOM billed 38 days together instead of a standard 30–31 day cycle, cumulative units hit 215 u—forfeiting the entire Gruha Jyothi subsidy (+₹1,371.90 jump).",
+        detail_kn:
+          "30–31 ದಿನಗಳ ಬದಲಿಗೆ 38 ದಿನಗಳನ್ನು ಒಟ್ಟಿಗೆ ಬಿಲ್ ಮಾಡಿದ್ದರಿಂದ ಯೂನಿಟ್ 215 u ತಲುಪಿ ಗೃಹ ಜ್ಯೋತಿ ಸಬ್ಸಿಡಿ ನಷ್ಟವಾಗಿದೆ (+₹1,371.90 ಏರಿಕೆ).",
+        action_en:
+          "Submit the AEE Escalation Brief below requesting pro-rata 31-day apportionment under Electricity Act Sec 56(1) Proviso.",
+        action_kn:
+          "ವಿದ್ಯುತ್ ಕಾಯ್ದೆ Sec 56(1) ಅಡಿ 31 ದಿನಗಳ ಪ್ರೊ-ರೇಟಾ ಹಂಚಿಕೆ ಕೋರಿ ಕೆಳಗಿನ AEE ವರದಿಯನ್ನು ಸಲ್ಲಿಸಿ.",
+      },
+    ],
+    user_side_actions: [],
+    kerc_policy_notes: [
+      {
+        title_en: "2.0 kW Load Matches Recorded Demand (1.6 kW)",
+        title_kn: "2.0 kW ಲೋಡ್ ದಾಖಲಾದ ಬೇಡಿಕೆಗೆ (1.6 kW) ಸರಿಹೊಂದಿದೆ",
+        detail_en: "No excess sanctioned capacity detected on this connection.",
+        detail_kn: "ಈ ಸಂಪರ್ಕದಲ್ಲಿ ಹೆಚ್ಚುವರಿ ಮಂಜೂರಾದ ಲೋಡ್ ಇಲ್ಲ.",
+        action_en: "Keep existing 2.0 kW sanctioned load.",
+        action_kn: "ಪ್ರಸ್ತುತ 2.0 kW ಮಂಜೂರಾದ ಲೋಡ್ ಅನ್ನು ಮುಂದುವರಿಸಿ.",
+      },
+    ],
+  },
+  line_items: [
+    {
+      label_en: "Fixed Load Charge",
+      label_kn: "ನಿಗದಿತ ಲೋಡ್ ಶುಲ್ಕ",
+      meaning_en: "Base capacity charge for 2.0 kW sanctioned load.",
+      meaning_kn: "2.0 kW ಮಂಜೂರಾದ ಲೋಡ್‌ಗೆ ನಿಗದಿತ ಶುಲ್ಕ.",
+      formula: "2.0 kW × ₹150.00/kW",
+      amount: 300.0,
+      status: "VALID",
+    },
+    {
+      label_en: "Delayed-Cycle Cliff Energy Charge (215 u)",
+      label_kn: "ವಿಳಂಬಿತ ಚಕ್ರದ ಕ್ಲಿಫ್ ವಿದ್ಯುತ್ ಶುಲ್ಕ (215 u)",
+      meaning_en:
+        "38-day meter cycle pushed consumption past 200 u, losing Gruha Jyothi exemption on all 150+ units.",
+      meaning_kn:
+        "38-ದಿನದ ಬಿಲ್ ಚಕ್ರದಿಂದ ಬಳಕೆ 200 u ದಾಟಿ ಗೃಹ ಜ್ಯೋತಿ ವಿನಾಯಿತಿ ಸಂಪೂರ್ಣ ನಷ್ಟವಾಗಿದೆ.",
+      formula: "215 u > 200 u cliff (38d)",
+      amount: 1348.3,
+      status: "ERROR_BESCOM",
+    },
+    {
+      label_en: "FPPCA Fuel Surcharge",
+      label_kn: "FPPCA ಇಂಧನ ಶುಲ್ಕ",
+      meaning_en: "Fuel surcharge across 215 billed units at ₹0.38/u.",
+      meaning_kn: "215 ಯೂನಿಟ್‌ಗಳಿಗೆ ಪ್ರತಿ ಯೂನಿಟ್ ₹0.38 ದರದಲ್ಲಿ ಇಂಧನ ಶುಲ್ಕ.",
+      formula: "215.0 u × ₹0.38/u",
+      amount: 81.7,
+      status: "VALID",
+    },
+    {
+      label_en: "Electricity Duty / Tax",
+      label_kn: "ವಿದ್ಯುತ್ ತೆರಿಗೆ",
+      meaning_en: "State electricity tax computed on total non-subsidized energy charges.",
+      meaning_kn: "ಸಬ್ಸಿಡಿ ರಹಿತ ವಿದ್ಯುತ್ ಶುಲ್ಕದ ಮೇಲೆ ವಿಧಿಸಿದ ರಾಜ್ಯ ತೆರಿಗೆ.",
+      formula: "Printed 9% duty",
+      amount: 86.18,
+      status: "VALID",
+    },
+  ],
+  due_date_audit: {
+    status: "COMPLIANT",
+    violation: false,
+    bill_issue_date: "2026-11-08",
+    due_date: "2026-11-23",
+    printed_due_label: "23 Nov 2026",
+    clear_days: 15,
+  },
   load_rightsizing: {
     over_sanctioned: false,
     sanc_kw: 2.0,
@@ -199,10 +369,85 @@ const PRESET_BILLS = {
       delta_rupees: 0.2,
       is_credit_balance: false,
       cliff_breached: false,
+      responsibility: {
+        primary_owner: "BESCOM_ISSUE",
+        bescom_issues: [
+          {
+            title_en: "Bill Issued 3 Days After Its Own Printed Due Date",
+            title_kn: "ಮುದ್ರಿತ ಗಡುವು ದಿನಾಂಕದ 3 ದಿನಗಳ ನಂತರ ಬಿಲ್ ನೀಡಲಾಗಿದೆ",
+            detail_en:
+              "Issued on 2026-11-18 with printed due date 2026-11-15 (-3 days), violating KERC's mandatory 15 clear days rule and triggering ₹42.50 in contestable interest.",
+            detail_kn:
+              "2026-11-15 ಗಡುವಿನ ಬದಲಾಗಿ 2026-11-18 ರಂದು ಬಿಲ್ ನೀಡಲಾಗಿದ್ದು, KERC 15-ದಿನದ ನಿಯಮ ಉಲ್ಲಂಘನೆಯಾಗಿ ₹42.50 ವಿಳಂಬ ಬಡ್ಡಿ ವಿಧಿಸಲಾಗಿದೆ.",
+            action_en:
+              "Submit the AEE Escalation Brief to reset the due date to 2026-12-03 and waive ₹42.50 interest.",
+            action_kn:
+              "ಗಡುವು ದಿನಾಂಕವನ್ನು 2026-12-03 ಕ್ಕೆ ಬದಲಾಯಿಸಲು ಮತ್ತು ₹42.50 ಬಡ್ಡಿ ಮನ್ನಾ ಮಾಡಲು AEE ದೂರು ಸಲ್ಲಿಸಿ.",
+          },
+        ],
+        user_side_actions: [],
+        kerc_policy_notes: [
+          {
+            title_en: "Energy Slab Compliant (195 u < 200 u Cliff)",
+            title_kn: "ವಿದ್ಯುತ್ ಬಳಕೆ ಮಿತಿಯಲ್ಲಿದೆ (195 u < 200 u)",
+            detail_en:
+              "Your 195 u consumption stays below the 200-unit Gruha Jyothi cliff; only the 45 residual units above your 150 u entitlement are billed.",
+            detail_kn:
+              "ನಿಮ್ಮ 195 u ಬಳಕೆ 200-ಯೂನಿಟ್ ಮಿತಿಯೊಳಗಿದ್ದು, 150 u ಉಚಿತ ಮಿತಿಗಿಂತ ಮೇಲಿನ 45 ಯೂನಿಟ್‌ಗಳಿಗೆ ಮಾತ್ರ ಬಿಲ್ ಮಾಡಲಾಗಿದೆ.",
+            action_en: "No consumption dispute needed; contest only the due date & late interest.",
+            action_kn: "ಬಳಕೆ ಯೂನಿಟ್‌ಗಳ ಬಗ್ಗೆ ದೂರು ಅಗತ್ಯವಿಲ್ಲ; ಗಡುವು ದಿನಾಂಕ ಮತ್ತು ಬಡ್ಡಿಯನ್ನು ಮಾತ್ರ ಪ್ರಶ್ನಿಸಿ.",
+          },
+        ],
+      },
+      line_items: [
+        {
+          label_en: "Fixed Load Charge",
+          label_kn: "ನಿಗದಿತ ಲೋಡ್ ಶುಲ್ಕ",
+          meaning_en: "Monthly base fee for 2.0 kW sanctioned load.",
+          meaning_kn: "2.0 kW ಮಂಜೂರಾದ ಲೋಡ್‌ಗೆ ಮಾಸಿಕ ನಿಗದಿತ ಶುಲ್ಕ.",
+          formula: "2.0 kW × ₹150.00/kW",
+          amount: 300.0,
+          status: "VALID",
+        },
+        {
+          label_en: "Residual Energy + FPPCA (45 u)",
+          label_kn: "ಹೆಚ್ಚುವರಿ ವಿದ್ಯುತ್ + FPPCA (45 u)",
+          meaning_en: "Only units above your 150 u Gruha Jyothi entitlement are billed.",
+          meaning_kn: "150 u ಗೃಹ ಜ್ಯೋತಿ ಉಚಿತ ಮಿತಿಗಿಂತ ಮೇಲಿನ 45 ಯೂನಿಟ್‌ಗಳಿಗೆ ಮಾತ್ರ ಶುಲ್ಕ.",
+          formula: "(195 - 150) u × ₹6.52/u",
+          amount: 293.3,
+          status: "VALID",
+        },
+        {
+          label_en: "Electricity Duty / Tax",
+          label_kn: "ವಿದ್ಯುತ್ ತೆರಿಗೆ",
+          meaning_en: "State duty levied on the 45 residual units.",
+          meaning_kn: "ಉಳಿದ 45 ಯೂನಿಟ್‌ಗಳ ಮೇಲೆ ವಿಧಿಸಲಾದ ರಾಜ್ಯ ವಿದ್ಯುತ್ ತೆರಿಗೆ.",
+          formula: "9% residual duty",
+          amount: 24.5,
+          status: "VALID",
+        },
+        {
+          label_en: "Post-Due Late Payment Interest",
+          label_kn: "ಗಡುವು ಮೀರಿದ ವಿಳಂಬ ಬಡ್ಡಿ",
+          meaning_en:
+            "Interest accrued solely because the bill was issued 3 days after its printed due date.",
+          meaning_kn:
+            "ಮುದ್ರಿತ ಗಡುವಿನ 3 ದಿನಗಳ ನಂತರ ಬಿಲ್ ನೀಡಿದ್ದರಿಂದ ವಿಧಿಸಲಾದ ಅನರ್ಹ ವಿಳಂಬ ಬಡ್ಡಿ.",
+          formula: "Issued 18 Nov > Due 15 Nov",
+          amount: 42.5,
+          status: "ERROR_BESCOM",
+        },
+      ],
       due_date_audit: {
         status: "ISSUED_AFTER_DUE",
+        violation: true,
         bill_issue_date: "2026-11-18",
         due_date: "2026-11-15",
+        issued_label: "18 Nov",
+        printed_due_label: "15 Nov",
+        lawful_min_due_label: "03 Dec",
+        days_delta_label: "-3 days!",
         lawful_min_due_date: "2026-12-03",
         contestable_interest_inr: 42.5,
       },
@@ -268,6 +513,12 @@ function evaluateChecksum(extracted) {
           `OCR mismatch: ${pres} - ${prev} = ${computed} u, but billed consumption is ${billed} u. Apply 1-tap fix.`,
         ],
   };
+}
+
+function pickLocalized(item, field, lang) {
+  if (!item) return "";
+  if (lang === "kn") return item[`${field}_kn`] || item[field] || item[`${field}_en`] || "";
+  return item[`${field}_en`] || item[field] || item[`${field}_kn`] || "";
 }
 
 export default function BillXRay({ lang, presetRequest }) {
@@ -506,9 +757,7 @@ export default function BillXRay({ lang, presetRequest }) {
                 : "bg-[#B82925] border-[#961E1B] text-white"
             }`}
           >
-            <span className="font-mono text-xs font-semibold">
-              {t.xray_meta_tariff}: LT-1
-            </span>
+            <span className="font-mono text-xs font-semibold">{t.xray_meta_tariff}: LT-1</span>
             {isChecksumPassed ? (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D7A73]">
                 <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -691,49 +940,19 @@ export default function BillXRay({ lang, presetRequest }) {
                     <span>{t.no_dispute_note}</span>
                   </div>
                 )}
-
-                {auditState.due_date_audit && (
-                  <div className="mt-3.5 rounded-md bg-[#FFF8E1] border border-[#DDD5C5] border-l-4 border-l-[#F2B705] p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#B82925]">{t.due_audit_title}</span>
-                      <span className="font-mono text-[11px] font-semibold text-[#B82925]">
-                        {auditState.due_date_audit.status}
-                      </span>
-                    </div>
-                    <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                      <div>
-                        <span className="text-[11px] text-[#52606D] block">{t.due_issue_date}</span>
-                        <span className="font-mono font-semibold text-[#1E2A32]">
-                          {auditState.due_date_audit.bill_issue_date}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-[#52606D] block">{t.due_printed_due}</span>
-                        <span className="font-mono font-semibold text-[#C83E37]">
-                          {auditState.due_date_audit.due_date}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-[#52606D] block">{t.due_lawful_min}</span>
-                        <span className="font-mono font-semibold text-[#0D7A73]">
-                          {auditState.due_date_audit.lawful_min_due_date}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[11px] text-[#52606D] block">
-                          {t.due_contestable_int}
-                        </span>
-                        <span className="font-mono font-semibold text-[#C83E37]">
-                          ₹{auditState.due_date_audit.contestable_interest_inr.toFixed(2)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
             </section>
 
-            {/* 2. Smooth Animated 3-Segment Proportional Horizontal Waterfall Bar */}
+            {/* 2. 'Whose Issue Is This?' Responsibility Verdict Card */}
+            {auditState.responsibility && (
+              <ResponsibilityVerdictCard
+                responsibility={auditState.responsibility}
+                lang={lang}
+                t={t}
+              />
+            )}
+
+            {/* 3. Smooth Animated 3-Segment Proportional Horizontal Waterfall Bar */}
             <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
               <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex flex-wrap items-baseline justify-between gap-2">
                 <div>
@@ -793,7 +1012,17 @@ export default function BillXRay({ lang, presetRequest }) {
               </div>
             </section>
 
-            {/* 3. Bonus Sanctioned Load Right-Sizing Card */}
+            {/* 4. 'Every Value Explained (Line-by-Line Audit Table)' */}
+            {auditState.line_items?.length > 0 && (
+              <LineByLineAuditTable items={auditState.line_items} lang={lang} t={t} />
+            )}
+
+            {/* 5. 'Payment Window Guard (KERC 15-Day Rule)' */}
+            {auditState.due_date_audit && (
+              <PaymentWindowGuard dueDateAudit={auditState.due_date_audit} t={t} />
+            )}
+
+            {/* 6. Bonus Sanctioned Load Right-Sizing Card */}
             {auditState.load_rightsizing?.over_sanctioned === true && (
               <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
                 <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex items-center justify-between gap-2">
@@ -842,7 +1071,7 @@ export default function BillXRay({ lang, presetRequest }) {
               </section>
             )}
 
-            {/* 4. Conditional AeeCard (Strictly hidden on valid bills) */}
+            {/* 7. Conditional AeeCard (Strictly hidden on valid bills) */}
             <AeeCard
               anomalyCard={auditState.anomaly_card}
               dueDateAudit={auditState.due_date_audit}
@@ -852,6 +1081,249 @@ export default function BillXRay({ lang, presetRequest }) {
         )}
       </div>
     </div>
+  );
+}
+
+function ResponsibilityVerdictCard({ responsibility, lang, t }) {
+  const owner = responsibility.primary_owner || "KERC_POLICY_VALID";
+
+  const bannerConfig = {
+    BESCOM_ISSUE: {
+      container: "bg-[#FEF2F2] border-[#FECACA] border-l-4 border-l-[#B82925]",
+      text: "text-[#B82925]",
+      label: t.resp_owner_bescom,
+    },
+    YOUR_SIDE: {
+      container: "bg-[#FFF8E1] border-[#DDD5C5] border-l-4 border-l-[#F2B705]",
+      text: "text-[#1E2A32]",
+      label: t.resp_owner_yours,
+    },
+    KERC_POLICY_VALID: {
+      container: "bg-[#ECFDF5] border-[#A7F3D0] border-l-4 border-l-[#0D7A73]",
+      text: "text-[#0D7A73]",
+      label: t.resp_owner_policy,
+    },
+    MIXED: {
+      container:
+        "bg-gradient-to-r from-[#FEF2F2] via-[#FFF8E1] to-[#FFF8E1] border-[#DDD5C5] border-l-4 border-l-[#B82925]",
+      text: "text-[#B82925]",
+      label: t.resp_owner_mixed,
+    },
+  }[owner] || {
+    container: "bg-[#ECFDF5] border-[#A7F3D0] border-l-4 border-l-[#0D7A73]",
+    text: "text-[#0D7A73]",
+    label: t.resp_owner_policy,
+  };
+
+  const bescomItems = responsibility.bescom_issues || [];
+  const userItems = responsibility.user_side_actions || [];
+  const policyItems = responsibility.kerc_policy_notes || [];
+
+  return (
+    <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+      <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5 flex items-center justify-between gap-2">
+        <h3 className="font-serif text-base font-semibold text-[#1E2A32]">{t.resp_card_title}</h3>
+        <span className="font-mono text-[11px] font-semibold text-[#52606D]">{owner}</span>
+      </div>
+
+      <div className="p-4 space-y-3">
+        {/* Primary Owner Civic Banner */}
+        <div className={`rounded-md border px-3.5 py-2.5 ${bannerConfig.container}`}>
+          <p className={`text-xs sm:text-sm font-bold ${bannerConfig.text}`}>{bannerConfig.label}</p>
+        </div>
+
+        {bescomItems.length > 0 && (
+          <ResponsibilityGroup
+            heading={t.resp_group_bescom}
+            items={bescomItems}
+            borderClass="border-l-4 border-l-[#B82925]"
+            headingColor="text-[#B82925]"
+            lang={lang}
+            actionLabel={t.resp_action_label}
+          />
+        )}
+
+        {userItems.length > 0 && (
+          <ResponsibilityGroup
+            heading={t.resp_group_yours}
+            items={userItems}
+            borderClass="border-l-4 border-l-[#F2B705]"
+            headingColor="text-[#B87A14]"
+            lang={lang}
+            actionLabel={t.resp_action_label}
+          />
+        )}
+
+        {policyItems.length > 0 && (
+          <ResponsibilityGroup
+            heading={t.resp_group_policy}
+            items={policyItems}
+            borderClass="border-l-4 border-l-[#0D7A73]"
+            headingColor="text-[#0D7A73]"
+            lang={lang}
+            actionLabel={t.resp_action_label}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ResponsibilityGroup({ heading, items, borderClass, headingColor, lang, actionLabel }) {
+  return (
+    <div className="space-y-2">
+      <p className={`text-[11px] font-bold ${headingColor}`}>{heading}</p>
+      {items.map((item, idx) => (
+        <div
+          key={idx}
+          className={`rounded-md bg-[#FAF7F0] border border-[#DDD5C5] ${borderClass} p-3 text-xs space-y-1`}
+        >
+          <p className="font-bold text-[#1E2A32]">{pickLocalized(item, "title", lang)}</p>
+          <p className="text-[#52606D] leading-relaxed">{pickLocalized(item, "detail", lang)}</p>
+          {pickLocalized(item, "action", lang) && (
+            <p className="pt-1 text-[#1E2A32] font-medium">
+              <span className="font-semibold text-[#52606D]">{actionLabel}: </span>
+              {pickLocalized(item, "action", lang)}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LineByLineAuditTable({ items, lang, t }) {
+  return (
+    <section className="animate-fade-in-up bg-white border border-[#DDD5C5] rounded-md overflow-hidden">
+      <div className="bg-[#FFF8E1] border-b border-[#DDD5C5] px-4 py-2.5">
+        <h3 className="font-serif text-base font-semibold text-[#1E2A32]">{t.line_table_title}</h3>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-[#FFF8E1]/70 border-b border-[#DDD5C5] text-[11px] font-bold text-[#1E2A32]">
+              <th className="px-4 py-2.5">{t.line_col_charge}</th>
+              <th className="px-3 py-2.5 whitespace-nowrap">{t.line_col_formula}</th>
+              <th className="px-3 py-2.5 text-right whitespace-nowrap">{t.line_col_amount}</th>
+              <th className="px-4 py-2.5 text-right whitespace-nowrap">{t.line_col_status}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#DDD5C5] text-xs">
+            {items.map((row, idx) => {
+              const isBescomError = row.status === "ERROR_BESCOM";
+              const isPolicy = row.status === "KERC_POLICY";
+
+              return (
+                <tr key={idx} className={isBescomError ? "bg-[#FEF2F2]" : "bg-white"}>
+                  <td className="px-4 py-3 align-top">
+                    <div className="font-semibold text-[#1E2A32]">
+                      {pickLocalized(row, "label", lang)}
+                    </div>
+                    <div className="text-[11px] text-[#52606D] mt-0.5 leading-snug">
+                      {pickLocalized(row, "meaning", lang)}
+                    </div>
+                  </td>
+                  <td className="px-3 py-3 align-top font-mono text-[11px] text-[#52606D] whitespace-nowrap">
+                    {row.formula}
+                  </td>
+                  <td
+                    className={`px-3 py-3 align-top text-right font-mono font-bold whitespace-nowrap ${
+                      isBescomError ? "text-[#B82925]" : "text-[#1E2A32]"
+                    }`}
+                  >
+                    ₹{Number(row.amount).toFixed(2)}
+                  </td>
+                  <td className="px-4 py-3 align-top text-right whitespace-nowrap">
+                    {isBescomError ? (
+                      <span className="inline-block bg-[#B82925] text-white font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+                        {t.line_status_error}
+                      </span>
+                    ) : isPolicy ? (
+                      <span className="inline-block bg-[#FFF8E1] border border-[#F2B705] text-[#1E2A32] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+                        {t.line_status_policy}
+                      </span>
+                    ) : (
+                      <span className="inline-block bg-[#ECFDF5] border border-[#A7F3D0] text-[#0D7A73] font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+                        {t.line_status_valid}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function PaymentWindowGuard({ dueDateAudit, t }) {
+  const isViolation =
+    dueDateAudit.violation === true || dueDateAudit.status === "ISSUED_AFTER_DUE";
+
+  if (!isViolation) {
+    const dueLabel = dueDateAudit.printed_due_label || dueDateAudit.due_date || "";
+    return (
+      <section className="animate-fade-in-up bg-[#ECFDF5] border border-[#A7F3D0] border-l-4 border-l-[#0D7A73] rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#0D7A73]">
+          <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+          <span>{t.pay_guard_title}</span>
+        </div>
+        <span className="font-mono text-xs font-bold text-[#0D7A73]">
+          {t.pay_guard_compliant_prefix} {dueLabel}
+        </span>
+      </section>
+    );
+  }
+
+  const issuedShort = dueDateAudit.issued_label || dueDateAudit.bill_issue_date;
+  const dueShort = dueDateAudit.printed_due_label || dueDateAudit.due_date;
+  const lawfulShort = dueDateAudit.lawful_min_due_label || dueDateAudit.lawful_min_due_date;
+  const deltaShort = dueDateAudit.days_delta_label || "-3 days!";
+  const interestAmt = Number(dueDateAudit.contestable_interest_inr || 0).toFixed(2);
+
+  return (
+    <section className="animate-fade-in-up bg-white border border-[#B82925] rounded-md overflow-hidden">
+      <div className="bg-[#B82925] px-4 py-2.5 text-white flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <CalendarClock className="w-4 h-4 text-[#F2B705] shrink-0" strokeWidth={1.75} />
+          <h3 className="font-serif text-sm font-semibold">{t.pay_guard_title}</h3>
+        </div>
+        <span className="font-mono text-[10px] font-bold bg-[#961E1B] border border-[#F2B705]/70 text-[#F2B705] px-2 py-0.5 rounded-[4px]">
+          {t.pay_guard_violation_badge}
+        </span>
+      </div>
+
+      <div className="p-4 space-y-3">
+        <p className="text-sm font-bold text-[#B82925]">{t.due_date_violation}</p>
+
+        {/* Mono Timeline */}
+        <div className="rounded-md bg-[#FAF7F0] border border-[#DDD5C5] px-3.5 py-2.5 font-mono text-xs text-[#1E2A32] overflow-x-auto whitespace-nowrap">
+          <span>
+            {t.pay_guard_timeline_issued}: <strong>{issuedShort}</strong>
+          </span>
+          <span className="mx-2 text-[#52606D]">→</span>
+          <span className="text-[#B82925]">
+            {t.pay_guard_timeline_printed_due}: <strong>{dueShort}</strong> ({deltaShort})
+          </span>
+          <span className="mx-2 text-[#52606D]">→</span>
+          <span className="text-[#0D7A73]">
+            {t.pay_guard_timeline_lawful_min}: <strong>{lawfulShort}</strong> (
+            {t.pay_guard_clear_days_suffix})
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="inline-block bg-[#FEF2F2] border border-[#B82925] text-[#B82925] font-mono text-xs font-bold px-2.5 py-1 rounded-[4px]">
+            {t.pay_guard_contestable_tag} ₹{interestAmt}
+          </span>
+
+          <p className="text-xs text-[#52606D]">{t.pay_guard_aee_pointer}</p>
+        </div>
+      </div>
+    </section>
   );
 }
 
