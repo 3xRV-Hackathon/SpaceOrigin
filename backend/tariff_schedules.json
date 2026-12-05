@@ -1,0 +1,38 @@
+{
+  "default_fy": "FY2026-27",
+  "schedules": [
+    {
+      "fy": "FY2025-26",
+      "start_date": "2025-04-01",
+      "end_date": "2026-03-31",
+      "fixed_per_kw": 145.00,
+      "energy_flat": 5.80,
+      "pg_per_unit": 0.36,
+      "tax_rate": 0.09,
+      "gj_cliff_units": 200.0,
+      "solar_rebate_per_kw": 25.00
+    },
+    {
+      "fy": "FY2026-27",
+      "start_date": "2026-04-01",
+      "end_date": "2027-03-31",
+      "fixed_per_kw": 150.00,
+      "energy_flat": 5.80,
+      "pg_per_unit": 0.35,
+      "tax_rate": 0.09,
+      "gj_cliff_units": 200.0,
+      "solar_rebate_per_kw": 25.00
+    },
+    {
+      "fy": "FY2027-28",
+      "start_date": "2027-04-01",
+      "end_date": "2028-03-31",
+      "fixed_per_kw": 160.00,
+      "energy_flat": 5.75,
+      "pg_per_unit": 0.34,
+      "tax_rate": 0.09,
+      "gj_cliff_units": 200.0,
+      "solar_rebate_per_kw": 25.00
+    }
+  ]
+}

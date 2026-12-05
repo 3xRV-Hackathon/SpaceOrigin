@@ -124,6 +124,13 @@ def fit_ridge_cooling_model(
 ) -> dict[str, Any]:
     """Fit the 1-param Ridge cooling model and evaluate 3-baseline LOO MAE."""
     dataset = history if history is not None else DEFAULT_BLR_12M_HISTORY
+    if len(dataset) < 3:
+        return {
+            "b0": 4.5,
+            "beta_hat": 0.25,
+            "sigma_u": 22.5,
+            "validation_mae": compute_loo_validation_mae(dataset, ridge_lambda=ridge_lambda),
+        }
     b0, beta_hat, sigma_u = _fit_ridge_parameters(dataset, ridge_lambda=ridge_lambda)
     validation_mae = compute_loo_validation_mae(dataset, ridge_lambda=ridge_lambda)
     return {
@@ -160,15 +167,16 @@ def forecast_mid_month(
         "weather_tmax_ridge": 7.9,
     }
 
-    safe_day_t = max(1, min(day_t, cycle_days))
-    rem_days = max(0, cycle_days - safe_day_t)
+    safe_cycle_days = max(1, cycle_days)
+    safe_day_t = max(1, min(day_t, safe_cycle_days))
+    rem_days = max(0, safe_cycle_days - safe_day_t)
 
     # Damped drift from Days 1..t actuals vs temperature-adjusted expectation
     past_cool_excess = max(0.0, past_mean_tmax - COOLING_THRESHOLD_C)
     expected_past_rate = b0 + beta_hat * past_cool_excess
     actual_past_rate = u_t / float(safe_day_t)
     delta = actual_past_rate - expected_past_rate
-    alpha = float(safe_day_t) / float(cycle_days)
+    alpha = float(safe_day_t) / float(safe_cycle_days)
 
     # Appliance tweaks calibrated to -8.4 u (AC) and -4.0 u (Geyser) over 12 remaining days
     daily_save = 0.0
@@ -178,7 +186,7 @@ def forecast_mid_month(
         daily_save += GEYSER_TOTAL_SAVINGS_12D / 12.0
 
     # Remaining-period uncertainty scales linearly with fraction of days left
-    sigma_rem = sigma_u * (float(rem_days) / float(cycle_days)) if rem_days > 0 else 0.0
+    sigma_rem = sigma_u * (float(rem_days) / float(safe_cycle_days)) if rem_days > 0 else 0.0
     sigma_rem_rounded = round(sigma_rem, 1)
 
     daily_series: list[dict[str, Any]] = []

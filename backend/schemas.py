@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+import math
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, model_validator
 
 
+def _assert_all_floats_finite(model: BaseModel) -> None:
+    """Reject NaN or Inf values across numeric fields on an incoming Pydantic model."""
+    for field_name in type(model).model_fields:
+        val = getattr(model, field_name)
+        if isinstance(val, float) and not math.isfinite(val):
+            raise ValueError(f"{field_name} must be a finite number (got {val!r})")
+
+
 class ExtractedBill(BaseModel):
-    """Verbatim fields extracted from a BESCOM LT-1 thermal slip (no AI math)."""
+    """Verbatim fields extracted from a BESCOM LT-1 or non-LT-1 slip (no AI math)."""
 
     bill_period_start: str = ""
     bill_period_end: str = ""
     cycle_days: int = Field(default=30, ge=1)
+    utility_name: str = "BESCOM"
+    tariff_category: str = "LT-1"
     sanc_load_kw: float = Field(default=2.0, ge=0.0)
     recorded_md_kw: float = Field(default=1.0, ge=0.0)
     pres_rdg: float = Field(default=0.0, ge=0.0)
@@ -26,10 +37,29 @@ class ExtractedBill(BaseModel):
     arrears: float = Field(default=0.0)
     iod_credit: float = Field(default=0.0)
     interest_charged: float = Field(default=0.0)
+    ex_load_penalty: float = Field(default=0.0)
+    md_penalty: float = Field(default=0.0)
+    pf_penalty: float = Field(default=0.0)
+    solar_rebate: float = Field(default=0.0)
+    other_adjustments: list[dict[str, Any]] = Field(default_factory=list)
+    printed_fixed_charge: Optional[float] = None
+    printed_energy_charge: Optional[float] = None
+    printed_fppca_charge: Optional[float] = None
+    printed_pg_charge: Optional[float] = None
+    printed_gj_subsidy: Optional[float] = None
+    printed_fixed_rate: Optional[float] = None
+    printed_energy_rate: Optional[float] = None
+    printed_pg_rate: Optional[float] = None
     printed_net_payable: float = Field(default=0.0)
     is_estimated_bill: bool = False
     bill_issue_date: Optional[str] = None
     due_date: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validate_finite_numbers(self) -> "ExtractedBill":
+        """Reject NaN/Inf across all bill fields."""
+        _assert_all_floats_finite(self)
+        return self
 
 
 class ChecksumResult(BaseModel):
@@ -63,6 +93,10 @@ class ExtractResponse(BaseModel):
     pipeline_steps: list[PipelineStep] = Field(default_factory=list)
     extracted: ExtractedBill
     checksum: ChecksumResult
+    is_valid_document: bool = True
+    detected_document_type: str = "BESCOM_ELECTRICITY_BILL"
+    rejection_reason_en: Optional[str] = None
+    rejection_reason_kn: Optional[str] = None
 
 
 class WaterfallItem(BaseModel):
@@ -172,6 +206,10 @@ class AuditResponse(BaseModel):
             headline_kn="ಬಿಲ್ ಪರಿಶೀಲಿಸಲಾಗಿದೆ.",
         )
     )
+    audit_mode: str = "KERC_LT1_FULL"
+    tariff_fy_used: str = "FY2026-27"
+    tariff_source: str = "KERC_REGISTRY"
+    accounting_identity_passed: bool = True
 
 
 class MeterReadResponse(BaseModel):
@@ -185,13 +223,16 @@ class MeterReadResponse(BaseModel):
     raw_display_text: str
     confidence: Literal["HIGH", "MEDIUM", "LOW"]
     units_used_so_far: Optional[float] = None
+    is_valid_meter: bool = True
+    detected_subject: str = "ELECTRICITY_METER"
+    rejection_reason: Optional[str] = None
 
 
 class ForecastRequest(BaseModel):
     """Request payload for POST /api/v1/forecast."""
 
     u_t: float = Field(default=120.0, ge=0.0)
-    day_t: int = Field(default=18, ge=1, le=31)
+    day_t: int = Field(default=18, ge=0, le=31)
     cycle_days: int = Field(default=30, ge=1, le=45)
     personal_cap: float = Field(default=150.0, ge=0.0)
     sanc_load_kw: float = Field(default=2.0, ge=0.0)
@@ -204,7 +245,8 @@ class ForecastRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_day_within_cycle(self) -> "ForecastRequest":
-        """Ensure mid-month reading day does not exceed billing cycle length."""
+        """Ensure mid-month reading day does not exceed billing cycle length and values are finite."""
+        _assert_all_floats_finite(self)
         if self.day_t > self.cycle_days:
             raise ValueError(f"day_t ({self.day_t}) cannot exceed cycle_days ({self.cycle_days})")
         return self
@@ -258,6 +300,14 @@ class CreepRequest(BaseModel):
     reading_2: float = Field(..., ge=0.0)
     hours_elapsed: float = Field(default=1.0, gt=0.0)
     fppca_rate: float = Field(default=0.20)
+
+    @model_validator(mode="after")
+    def validate_creep_readings(self) -> "CreepRequest":
+        """Ensure meter reading did not decrease and all inputs are finite."""
+        _assert_all_floats_finite(self)
+        if self.reading_2 < self.reading_1:
+            raise ValueError("Second meter reading cannot be lower than the first reading.")
+        return self
 
 
 class CreepResponse(BaseModel):

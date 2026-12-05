@@ -24,12 +24,12 @@ def get_connection(db_path: Optional[str | Path] = None) -> Iterator[sqlite3.Con
     """Yield a WAL-configured SQLite connection with automatic commit/rollback."""
     resolved = _resolve_db_path(db_path)
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(resolved), timeout=10.0)
+    conn = sqlite3.connect(str(resolved), timeout=15.0)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
-        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA busy_timeout=10000;")
         yield conn
         conn.commit()
     except Exception:

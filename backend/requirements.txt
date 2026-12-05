@@ -7,3 +7,4 @@ numpy
 google-genai>=1.5.0
 python-dotenv
 pytest
+pillow>=10.0.0

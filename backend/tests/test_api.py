@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import sys
 from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
 import pytest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -177,6 +179,17 @@ def test_forecast_and_creep_endpoints(isolated_client: TestClient) -> None:
     }
 
 
+def _make_sample_jpeg_bytes() -> bytes:
+    """Create a valid non-blank textured JPEG image in memory for upload tests."""
+    img = Image.new("RGB", (64, 64), (240, 240, 235))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([8, 8, 56, 56], outline=(20, 30, 40), width=3)
+    draw.line([(10, 20), (54, 48)], fill=(10, 120, 110), width=2)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    return buf.getvalue()
+
+
 def test_extract_upload_and_meter_read_routes(
     isolated_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -219,26 +232,28 @@ def test_extract_upload_and_meter_read_routes(
     monkeypatch.setattr(ocr_client, "extract_bill_from_image", fake_bill_ocr)
     monkeypatch.setattr(ocr_client, "extract_meter_reading_with_fallback", fake_meter_ocr)
 
+    valid_jpeg = _make_sample_jpeg_bytes()
     bill_resp = isolated_client.post(
         "/api/v1/extract",
-        files={"file": ("bill.jpg", b"fake-jpeg-bytes", "image/jpeg")},
+        files={"file": ("bill.jpg", valid_jpeg, "image/jpeg")},
         data={"simulate_ocr_typo": "true"},
     )
     assert bill_resp.status_code == 200
     assert bill_resp.json()["checksum"]["passed"] is False
     assert bill_resp.json()["extracted"]["pres_rdg"] == 49934.0
 
-    # Empty upload rejected cleanly with 400
+    # Empty upload rejected cleanly with 400 INVALID_IMAGE_FILE
     empty_resp = isolated_client.post(
         "/api/v1/extract",
         files={"file": ("empty.jpg", b"", "image/jpeg")},
     )
     assert empty_resp.status_code == 400
+    assert empty_resp.json()["error"] == "INVALID_IMAGE_FILE"
 
     # Live meter read route with prev_bill_reading computes units_used_so_far
     meter_resp = isolated_client.post(
         "/api/v1/meter-read",
-        files={"file": ("meter.jpg", b"fake-meter-bytes", "image/jpeg")},
+        files={"file": ("meter.jpg", valid_jpeg, "image/jpeg")},
         data={"prev_bill_reading": "49931.0"},
     )
     assert meter_resp.status_code == 200
@@ -259,12 +274,12 @@ def test_extract_upload_and_meter_read_routes(
     assert ms_404.status_code == 404
 
 
-def test_extract_exhausted_returns_clean_503(
+def test_extract_exhausted_returns_offline_manual_fallback(
     isolated_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def fail_ocr(**kwargs: Any) -> Any:
         raise ocr_client.OCRProvidersExhaustedError(
-            "All providers failed",
+            "Cloud OCR temporarily unreachable",
             [
                 ocr_client.PipelineStep(
                     layer="layer_1_gemini",
@@ -279,7 +294,10 @@ def test_extract_exhausted_returns_clean_503(
     monkeypatch.setattr(ocr_client, "extract_bill_from_image", fail_ocr)
     resp = isolated_client.post(
         "/api/v1/extract",
-        files={"file": ("bill.jpg", b"img", "image/jpeg")},
+        files={"file": ("bill.jpg", _make_sample_jpeg_bytes(), "image/jpeg")},
     )
-    assert resp.status_code == 503
-    assert "pipeline_steps" in resp.json()["detail"]
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["provider_used"] == "offline_manual_fallback"
+    assert body["checksum"]["passed"] is False
+    assert len(body["pipeline_steps"]) == 1

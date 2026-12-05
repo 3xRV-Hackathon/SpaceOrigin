@@ -303,11 +303,10 @@ def test_meter_lcd_ocr_and_cache_namespace_isolation(
     assert prov1 == "gemini"
     assert mod1 == "gemini-4-hydrogen"
     assert isinstance(lat1, int)
-    assert m1 == {
-        "meter_reading_kwh": 50051.0,
-        "raw_display_text": "050051.0 kWh",
-        "confidence": "HIGH",
-    }
+    assert m1["meter_reading_kwh"] == 50051.0
+    assert m1["raw_display_text"] == "050051.0 kWh"
+    assert m1["confidence"] == "HIGH"
+    assert m1["is_valid_meter"] is True
 
     # Repeat meter call -> hits "meter:<sha256>" cache (0 API calls)
     m2, prov2, _, hit2, _, _ = asyncio.run(
@@ -332,11 +331,10 @@ def test_normalize_meter_reading_validation() -> None:
     norm = ocr_client.normalize_meter_reading(
         {"meter_reading_kwh": "49,931.35 kWh", "raw_display_text": "49931.35", "confidence": "high"}
     )
-    assert norm == {
-        "meter_reading_kwh": 49931.35,
-        "raw_display_text": "49931.35",
-        "confidence": "HIGH",
-    }
+    assert norm["meter_reading_kwh"] == 49931.35
+    assert norm["raw_display_text"] == "49931.35"
+    assert norm["confidence"] == "HIGH"
+    assert norm["is_valid_meter"] is True
 
     with pytest.raises(ValueError):
         ocr_client.normalize_meter_reading({"raw_display_text": "ERR"})

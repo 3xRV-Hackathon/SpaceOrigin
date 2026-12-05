@@ -514,3 +514,33 @@ def test_t22_iod_credit_with_optimal_load_routes_to_kerc_policy_valid() -> None:
     assert res.responsibility.bescom_issues == []
     assert res.responsibility.user_side_actions == []
     assert any(n.impact_inr == 3500.0 for n in res.responsibility.kerc_policy_notes)
+
+
+def test_t23_real_bill1_gj_excess_with_subtotal1_gross_tax_printed() -> None:
+    bill = _make_bill(
+        sanc_load_kw=2.0,
+        billed_units=132.0,
+        gj_eligible_units=95.0,
+        fppca_rate=0.20,
+        cycle_days=31,
+        recorded_md_kw=1.0,
+        prev_rdg=8770.0,
+        pres_rdg=8902.0,
+        printed_tax=68.90,  # Sub-Total-1 gross 9% tax (9% * 132 * 5.80) printed on real slip
+        fy25_true_up_ec=30.19,
+        fy25_true_up_tax=2.71,
+        printed_net_payable=287.00,
+        bill_issue_date="2026-11-05",
+        due_date="2026-11-19",
+    )
+    res = audit_bescom_bill(bill)
+    assert res.status == "FLAGGED"  # 14-day due window (1 day short of KERC 15-day rule)
+    assert res.reconciled_total == 287.16
+    assert res.delta_rupees == 0.16
+    assert res.due_date_audit.status == "SHORT_WINDOW"
+    assert res.due_date_audit.payment_window_days == 14
+    assert res.due_date_audit.lawful_min_due_date == "2026-11-20"
+    by_code = {item.code: item for item in res.line_items}
+    assert by_code["electricity_tax"].status == "OK"
+    assert by_code["electricity_tax"].diff_amount == 0.0
+    assert by_code["fixed_charge"].expected_amount == 0.0

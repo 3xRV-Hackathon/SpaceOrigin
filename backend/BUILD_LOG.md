@@ -130,6 +130,56 @@
 - `backend/tariff_engine.py` — Added `_build_line_items()` (12 bilingual EN/KN ledger lines covering meter units, fixed load, EC, FPPCA, P&G, 9% EC-only tax, GJ subsidy, FY25 true-up, arrears, IOD credit, payment window, and net reconciliation, highlighting offending lines with `ERROR_BESCOM` or user savings with `ACTION_USER`) and `_build_responsibility()` (`BESCOM_ISSUE`, `YOUR_SIDE`, `KERC_POLICY_VALID`, `MIXED`).
 - `backend/tests/test_tariff.py` & `backend/tests/test_api.py` — Added `T19`–`T22` verifying the Nov 2026 ledger/router (`YOUR_SIDE`, `₹3,600` savings, `₹269.59` KERC policy), `MIXED`, 201u normal-cycle `YOUR_SIDE`, `KERC_POLICY_VALID`, and live FastAPI `/audit` assertions.
 
+---
+
+## Real Bill Verification (`D:\3xRV\bill1.jpeg` — BESCOM GJ Excess-Zone Slip)
+**Status:** Verified & Passing (`46/46` pytest + live `bill1.jpeg` `/extract` -> `/audit` passing)
+
+### Real-World Bug Caught & Fixed
+- **Issue:** On real BESCOM Gruha Jyothi slips (`U <= 200`, e.g. `bill1.jpeg`: `132 u`, `E=95 u`), BESCOM prints Sub-Total-1's **gross 9% EC tax (`₹68.90`)** before deducting Sub-Total-2 (`₹49.59`), rather than printing net tax (`₹19.31`). `run_checksum_gate()` previously compared only against net tax (`₹19.31`), causing a false `CHECKSUM_FAILED` halt.
+- **Fix (`backend/tariff_engine.py`, `T23` in `test_tariff.py`):** Updated `run_checksum_gate()` and `_build_line_items()` so Gruha Jyothi slips (`E > 0` and `U <= 200`) accept either net EC tax or Sub-Total-1 gross EC tax within `₹0.50`, while rejecting any non-EC tax calculation.
+- **Live Result on `bill1.jpeg`:** Checksum PASSED (`132 u` = `8902 - 8770`, `₹68.90` tax verified); reconciled to **`₹287.16`** vs printed **`₹287.00`** (`Δ = ₹0.16`); caught **`SHORT_WINDOW`** due-date violation (`14 days` from `2026-11-05` to `2026-11-19`, lawful due date `2026-11-20`).
+
+---
+
+## Mega Master Verification Suite (`test_mega_master.py` + `run_mega_suite.py`)
+**Status:** Verified & Passing (`77/77` tests across GJ, Non-GJ, Checksum, Due Dates, OCR, Forecaster, and FastAPI E2E with 0 cloud API calls)
+
+### Hardening Fixes Applied Across Unseen-Bill Edge Cases
+1. **Door-Lock / Provisional Estimated Bills (`tariff_engine.py`):** Allowed `is_estimated_bill=True` with unchanged `pres_rdg == prev_rdg` (`0` advance) to pass Checksum Gate cleanly so it flags as `BESCOM_ISSUE` and unlocks the AEE card instead of halting.
+2. **Meter Decimal Truncation (`tariff_engine.py`):** Set `units_match` tolerance to `<= 0.5 u` (accepts `8902.4 - 8770.0 = 132.4` vs `132` printed, while still halting on every `>= 1 u` typo).
+3. **Excess Load / MD Penalty (`schemas.py`, `ocr_client.py`, `tariff_engine.py`):** Added optional backward-compatible `ex_load_penalty` (`0.0` default) included in `reconciled_total`, `line_items`, and `user_side_actions`.
+4. **Missing Recorded MD Guard (`tariff_engine.py`):** Disabled false load-reduction recommendations when `recorded_md_kw == 0.0` (older meters that omit MD).
+5. **Expanded Date Parser & Cycle Inference (`tariff_engine.py`, `ocr_client.py`):** Parses `DD/MM/YYYY`, `DD.MM.YYYY`, `DD-Mon-YYYY`, `DD/MM/YY`, and ISO timestamps; falls back `bill_issue_date` to `bill_period_end` when `due_date` is present; infers `cycle_days` from period dates when omitted by OCR.
+6. **Negative FPPCA Offsets (`tariff_engine.py`):** Cleanly labels `reg_pass_through == 0.0` when negative FPPCA (`-₹0.35/u`) offsets GOK P&G (`+₹0.35/u`).
+
+### Files Created
+- `backend/tests/test_mega_master.py` — 31 new parametrized scenarios across Gruha Jyothi, Non-Gruha Jyothi, Checksum safety, date formats, OCR coercion, forecaster/creep bounds, and all FastAPI sample flows.
+- `backend/run_mega_suite.py` — Live progress-bar pytest runner grouping verification categories (`0` cloud API calls).
+
+---
+
+## Zero-Loophole Fortress Hardening & 4-Layer Immune Architecture
+**Status:** Verified & Passing (`102/102` tests passing across 11 suites with `0` cloud API calls)
+
+### Fortress Hardening Additions
+1. **Pillow Image Sanitization (`backend/image_guard.py`, `backend/requirements.txt`):** Added `pillow>=10.0.0` and `sanitize_uploaded_image` (`InvalidImageError` -> HTTP 400 `INVALID_IMAGE_FILE`) to reject empty or `> 15 MB` uploads and corrupt bytes, pass PDFs through, auto-correct EXIF rotation (`ImageOps.exif_transpose`), reject blank frames (`stddev < 2.0`), composite onto an RGB white background, and downscale longest dimension to `<= 1600 px` (LANCZOS, JPEG quality `85`).
+2. **2-Stage Anti-Hallucination Gate & Circuit Breaker (`backend/ocr_client.py`):** Extended `BESCOM_OCR_SYSTEM_PROMPT` / `METER_OCR_PROMPT` and added `_sanitize_extracted_dict`, `_normalize_iso_date`, deterministic Stage B `_validate_bill_plausibility` (`_RejectedDocumentOutcome`), and `_provider_cooldowns` (`reset_provider_cooldowns()`; `600s` cooldown on HTTP `401`/`403`, `60s` on `429`), alongside Gemini `HttpOptions(timeout=max(10000, ...))` (`20s`) and `httpx` (`<= 18s`) timeouts.
+3. **SQLite Concurrency & Safe API Guardrails (`backend/database.py`, `backend/main.py`, `backend/forecaster.py`, `backend/schemas.py`):** Configured SQLite `timeout=15.0` and `PRAGMA busy_timeout=10000;`, added finite `NaN`/`Inf` validators and field constraints (`day_t` `0..31`, `reading_2 >= reading_1`), guarded `forecaster.py` for `day_t <= 0` and `< 3` history points, returned HTTP 200 `offline_manual_fallback` on `OCRProvidersExhaustedError`, propagated document rejections, and added a global `Exception` handler returning HTTP 500 `INTERNAL_SAFE_GUARD`.
+
+### 4-Layer Immune Calculation Architecture
+1. **Versioned Tariff Registry (`backend/tariff_schedules.json`):** Externalized KERC tariff schedules for `FY2025-26`, `FY2026-27`, and `FY2027-28`.
+2. **Exact Arithmetic & Dynamic Override (`backend/tariff_engine.py`):** Switched financial arithmetic to `decimal.Decimal` (`ROUND_HALF_UP`), implemented `resolve_tariff_schedule` (FY auto-detect + `SLIP_PRINTED_OVERRIDE`), Dual-Proof identity checks (Check A `accounting_identity_passed` + Check B), pro-rata fixed charge handling, `solar_rebate`, `md_penalty`, `pf_penalty`, `other_adjustments`, `UNIVERSAL_LEDGER_NON_LT1` mode, meter rollover guard, `cycle_days` `1..365` clamp, and `[0, 200]` GJ cap clamp.
+3. **Backward-Compatible Response Extensions (`backend/schemas.py`):** Added additive fields (`utility_name`, `tariff_category`, `is_valid_document`, `detected_document_type`, `rejection_reason_en`, `rejection_reason_kn`, `is_valid_meter`, `detected_subject`, `rejection_reason`, `audit_mode`, `tariff_fy_used`, `tariff_source`, `accounting_identity_passed`) preserving full compatibility with existing frontend contracts.
+
+### Additional Verification Suites
+- `backend/tests/test_adversarial.py` — 13 adversarial fortress scenarios (`13/13` passing).
+- `backend/tests/test_tariff_immunity.py` — 12 4-layer immune calculation scenarios (`12/12` passing).
+- `backend/run_mega_suite.py` — Consolidated 11-category live progress runner (`102/102` passing).
+
+
+
+
 
 
 

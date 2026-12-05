@@ -1,10 +1,9 @@
-"""FastAPI server for VidyuGuard BLR (KERC FY 2026-27 audit, 5-layer OCR, and Ridge forecaster)."""
+"""FastAPI server for VidyuGuard BLR (Fortress-hardened 4-layer Immune KERC Engine & 5-Layer OCR)."""
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import logging
-import os
 from pathlib import Path
 import time
 from typing import Optional
@@ -17,6 +16,7 @@ from fastapi.responses import JSONResponse
 import database
 import demo_fixtures
 import forecaster
+import image_guard
 import ocr_client
 import schemas
 import tariff_engine
@@ -27,8 +27,6 @@ logger = logging.getLogger("vidyuguard")
 _ENV_PATH = Path(__file__).resolve().parent / ".env"
 if _ENV_PATH.exists():
     load_dotenv(_ENV_PATH, override=False)
-
-MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB guard
 
 
 @asynccontextmanager
@@ -47,8 +45,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="VidyuGuard BLR API",
-    version="1.0.0",
-    description="Checksum-gated BESCOM LT-1 bill X-ray and weather-adjusted Gruha Jyothi cliff forecaster.",
+    version="1.1.0",
+    description="Fortress-hardened, checksum-gated BESCOM audit & weather-adjusted Gruha Jyothi cliff forecaster.",
     lifespan=lifespan,
 )
 
@@ -64,42 +62,35 @@ app.add_middleware(
 )
 
 
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    """Prevent raw Python stack traces from leaking out of unexpected errors."""
-    logger.exception("Unhandled error on %s %s: %s", request.method, request.url.path, exc)
+@app.exception_handler(image_guard.InvalidImageError)
+async def invalid_image_exception_handler(
+    request: Request, exc: image_guard.InvalidImageError
+) -> JSONResponse:
+    """Return structured HTTP 400 JSON for empty, oversized, blank, or corrupt uploads."""
     return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error while processing VidyuGuard request."},
+        status_code=400,
+        content={"error": "INVALID_IMAGE_FILE", "message": str(exc)},
     )
 
 
-def _infer_upload_mime(file: UploadFile) -> str:
-    """Resolve uploaded media mime type safely for vision providers."""
-    ct = (file.content_type or "").strip().lower()
-    if ct.startswith("image/") or ct == "application/pdf":
-        return ct
-    name = (file.filename or "").lower()
-    if name.endswith(".png"):
-        return "image/png"
-    if name.endswith(".webp"):
-        return "image/webp"
-    if name.endswith(".pdf"):
-        return "application/pdf"
-    return "image/jpeg"
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Global exception shield: log traceback locally, return safe structured JSON."""
+    logger.exception("Unhandled error on %s %s: %s", request.method, request.url.path, exc)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "INTERNAL_SAFE_GUARD",
+            "message": "Request could not be processed safely. Please check inputs or retry.",
+        },
+    )
 
 
-async def _read_validated_upload(file: UploadFile) -> tuple[bytes, str]:
-    """Read and validate uploaded image bytes and mime type."""
+async def _read_and_sanitize_upload(file: UploadFile) -> tuple[bytes, str]:
+    """Read upload and sanitize via Pillow EXIF/resize/blank/corruption guard."""
     raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-    if len(raw) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Uploaded file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.",
-        )
-    return raw, _infer_upload_mime(file)
+    sanitized_bytes, mime_type, _ = image_guard.sanitize_uploaded_image(raw)
+    return sanitized_bytes, mime_type
 
 
 @app.get("/api/v1/health", response_model=schemas.HealthResponse)
@@ -132,8 +123,9 @@ async def extract_bill(
     file: UploadFile = File(...),
     simulate_ocr_typo: bool = Form(False),
 ) -> schemas.ExtractResponse:
-    """Extract BESCOM LT-1 bill fields via 5-layer OCR cascade and run Checksum Gate."""
-    image_bytes, mime_type = await _read_validated_upload(file)
+    """Extract bill fields via Pillow guard + 5-layer OCR + 2-stage Anti-Hallucination Gate."""
+    image_bytes, mime_type = await _read_and_sanitize_upload(file)
+    t0 = time.perf_counter()
     try:
         extracted_dict, provider_used, model_used, cache_hit, latency_ms, steps = (
             await ocr_client.extract_bill_from_image(
@@ -143,18 +135,51 @@ async def extract_bill(
             )
         )
     except ocr_client.OCRProvidersExhaustedError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "message": str(exc),
-                "pipeline_steps": [s.model_dump() for s in exc.pipeline_steps],
-            },
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        lat = round((time.perf_counter() - t0) * 1000.0, 1)
+        return schemas.ExtractResponse(
+            cache_hit=False,
+            provider_used="offline_manual_fallback",
+            model_used="manual_checksum_gate",
+            latency_ms=lat,
+            pipeline_steps=exc.pipeline_steps,
+            extracted=schemas.ExtractedBill(
+                sanc_load_kw=0.0,
+                recorded_md_kw=0.0,
+                fppca_rate=0.0,
+            ),
+            checksum=schemas.ChecksumResult(
+                passed=False,
+                computed_units=0.0,
+                units_match=False,
+                tax_match=False,
+                errors=[
+                    "Cloud OCR temporarily unreachable — edit fields manually or use a cached sample."
+                ],
+            ),
+            is_valid_document=True,
+            detected_document_type="OFFLINE_FALLBACK",
+            rejection_reason_en=None,
+            rejection_reason_kn=None,
+        )
+
+    doc_meta = extracted_dict.pop("_validation", None) or {}
+    is_valid_doc = bool(doc_meta.get("is_valid_document", True))
+    detected_type = str(doc_meta.get("detected_document_type", "BESCOM_ELECTRICITY_BILL"))
+    rej_en = doc_meta.get("rejection_reason_en")
+    rej_kn = doc_meta.get("rejection_reason_kn")
 
     extracted_bill = schemas.ExtractedBill(**extracted_dict)
-    checksum = tariff_engine.run_checksum_gate(extracted_bill)
+    if not is_valid_doc:
+        checksum = schemas.ChecksumResult(
+            passed=False,
+            computed_units=0.0,
+            units_match=False,
+            tax_match=False,
+            errors=[rej_en or "Uploaded photo is not a valid electricity bill."],
+        )
+    else:
+        checksum = tariff_engine.run_checksum_gate(extracted_bill)
+
     return schemas.ExtractResponse(
         cache_hit=cache_hit,
         provider_used=provider_used,
@@ -163,6 +188,10 @@ async def extract_bill(
         pipeline_steps=steps,
         extracted=extracted_bill,
         checksum=checksum,
+        is_valid_document=is_valid_doc,
+        detected_document_type=detected_type,
+        rejection_reason_en=rej_en,
+        rejection_reason_kn=rej_kn,
     )
 
 
@@ -196,12 +225,14 @@ async def extract_sample(sample_id: str) -> schemas.ExtractResponse:
         pipeline_steps=[step],
         extracted=extracted_bill,
         checksum=checksum,
+        is_valid_document=True,
+        detected_document_type="BESCOM_ELECTRICITY_BILL",
     )
 
 
 @app.post("/api/v1/audit", response_model=schemas.AuditResponse)
 async def audit_bill(bill: schemas.ExtractedBill) -> schemas.AuditResponse:
-    """Run deterministic KERC FY 2026-27 LT-1 bill audit, load right-sizing, and due-date guard."""
+    """Run 4-layer immune audit, load right-sizing, due-date guard, ledger, and responsibility router."""
     return tariff_engine.audit_bescom_bill(bill)
 
 
@@ -211,7 +242,6 @@ async def forecast_usage(req: schemas.ForecastRequest) -> schemas.ForecastRespon
     weather_info = await weather_client.get_bengaluru_tmax_16d()
     live_temps = weather_info.get("daily_tmax_16d") or list(weather_client.OFFLINE_FALLBACK_TMAX)
 
-    # Anchor daily Open-Meteo pattern to summer scenario baseline when demonstrating April heatwaves in winter.
     if req.forecast_mode == "april_scenario":
         forecast_temps = [req.past_mean_tmax] * 16
     elif req.forecast_mode == "live_open_meteo":
@@ -264,8 +294,8 @@ async def read_meter_photo(
     file: UploadFile = File(...),
     prev_bill_reading: Optional[float] = Form(None),
 ) -> schemas.MeterReadResponse:
-    """Extract cumulative kWh from a BESCOM meter LCD photo via the 5-layer OCR cascade."""
-    image_bytes, mime_type = await _read_validated_upload(file)
+    """Extract cumulative kWh from a meter LCD photo via Pillow guard + 5-layer OCR cascade."""
+    image_bytes, mime_type = await _read_and_sanitize_upload(file)
     try:
         meter_data, provider_used, model_used, cache_hit, latency_ms, _ = (
             await ocr_client.extract_meter_reading_with_fallback(
@@ -273,21 +303,26 @@ async def read_meter_photo(
                 mime_type=mime_type,
             )
         )
-    except ocr_client.OCRProvidersExhaustedError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "message": str(exc),
-                "pipeline_steps": [s.model_dump() for s in exc.pipeline_steps],
-            },
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ocr_client.OCRProvidersExhaustedError:
+        return schemas.MeterReadResponse(
+            cache_hit=False,
+            provider_used="offline_manual_fallback",
+            model_used="manual_entry",
+            latency_ms=0,
+            meter_reading_kwh=0.0,
+            raw_display_text="OFFLINE",
+            confidence="LOW",
+            units_used_so_far=None,
+            is_valid_meter=False,
+            detected_subject="OFFLINE_FALLBACK",
+            rejection_reason="Cloud OCR temporarily unreachable — enter meter reading manually or use a sample.",
+        )
 
+    is_valid_meter = bool(meter_data.get("is_valid_meter", True))
     reading = float(meter_data["meter_reading_kwh"])
     units_used_so_far = (
         round(max(0.0, reading - prev_bill_reading), 1)
-        if prev_bill_reading is not None
+        if (is_valid_meter and prev_bill_reading is not None)
         else None
     )
     return schemas.MeterReadResponse(
@@ -299,6 +334,9 @@ async def read_meter_photo(
         raw_display_text=str(meter_data["raw_display_text"]),
         confidence=meter_data["confidence"],
         units_used_so_far=units_used_so_far,
+        is_valid_meter=is_valid_meter,
+        detected_subject=str(meter_data.get("detected_subject", "ELECTRICITY_METER")),
+        rejection_reason=meter_data.get("rejection_reason"),
     )
 
 
@@ -337,4 +375,6 @@ async def read_meter_sample(
         raw_display_text=str(sample["raw_display_text"]),
         confidence=sample["confidence"],
         units_used_so_far=units_used_so_far,
+        is_valid_meter=True,
+        detected_subject="ELECTRICITY_METER",
     )

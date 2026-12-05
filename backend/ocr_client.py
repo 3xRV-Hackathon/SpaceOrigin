@@ -1,22 +1,22 @@
-"""5-layer resilient Vision/OCR cascade for BESCOM LT-1 thermal slips.
+"""5-layer resilient Vision/OCR cascade + 2-stage Anti-Hallucination Gate + Circuit Breaker.
 
 Layer 0: Local SQLite SHA-256 cache (0 API calls on repeated images)
-Layer 1: Google Gemini via google-genai SDK (auto-detects AQ. Vertex Express vs AIza)
+Layer 1: Google Gemini via google-genai SDK (auto-detects AQ. vs AIza)
 Layer 2: GroqCloud OpenAI-compatible vision (qwen/qwen3.8-27b)
 Layer 3: NVIDIA NIM OpenAI-compatible vision (nvidia/nemotron-3.5-super-vl-120b-a12b)
 Layer 4: OpenRouter Free Vision Router (openrouter/free)
-Layer 5: Caller/endpoint offline fixture fallback when all providers fail or offline mode is on.
-
-AI strictly performs verbatim OCR extraction into JSON; AI never computes rupee totals.
+Layer 5: Clean offline manual fallback when all cloud layers fail or offline mode is on.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import datetime
 import hashlib
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -34,7 +34,6 @@ from schemas import ExtractedBill, PipelineStep
 
 logger = logging.getLogger(__name__)
 
-# Load local backend/.env automatically if present (never raises if absent)
 _ENV_PATH = Path(__file__).resolve().parent / ".env"
 if _ENV_PATH.exists():
     load_dotenv(_ENV_PATH, override=False)
@@ -55,39 +54,79 @@ NVIDIA_VISION_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_VISION_MODEL = "openrouter/free"
 
-BESCOM_OCR_SYSTEM_PROMPT = """You are a precision OCR extractor for Bengaluru BESCOM LT-1 electricity bills (Kannada and English thermal slips or portal PDFs).
+INVALID_DOC_TYPES = {"UNRELATED_IMAGE", "OTHER_RECEIPT", "BLURRY_UNREADABLE"}
 
-CRITICAL RULES:
-1. Extract ONLY the printed values verbatim into a single valid JSON object.
-2. NEVER calculate, adjust, round, or invent rupee totals, differences, or taxes.
-3. Return ONLY raw JSON with NO markdown commentary and NO extra text.
-4. Use 0.0 for missing numeric fields (1.0 for constant if unreadable, 30 for cycle_days if unreadable), "" for missing dates, and false for missing booleans.
+# In-memory Provider Circuit Breaker: cooldown_key -> monotonic expiry timestamp
+_provider_cooldowns: dict[str, float] = {}
+
+
+def reset_provider_cooldowns() -> None:
+    """Clear all active provider circuit-breaker cooldowns (useful in tests)."""
+    _provider_cooldowns.clear()
+
+
+def _is_on_cooldown(cooldown_key: str) -> bool:
+    """Return True if a provider key or model is currently cooled down."""
+    expiry = _provider_cooldowns.get(cooldown_key)
+    if expiry is None:
+        return False
+    if time.monotonic() >= expiry:
+        _provider_cooldowns.pop(cooldown_key, None)
+        return False
+    return True
+
+
+def _trip_cooldown(cooldown_key: str, seconds: float) -> None:
+    """Place a provider key or model on circuit-breaker cooldown."""
+    _provider_cooldowns[cooldown_key] = time.monotonic() + seconds
+
+
+BESCOM_OCR_SYSTEM_PROMPT = """You are a precision OCR classifier and extractor for electricity bills (BESCOM LT-1 Kannada/English thermal slips, commercial LT-3 bills, or other ESCOM slips).
+
+STEP 1 — STRICT RELEVANCE CLASSIFICATION (ANTI-HALLUCINATION GATE):
+- First decide whether the uploaded photo is genuinely an electricity utility bill.
+- Set:
+  * "is_valid_document": true ONLY if this is genuinely an electricity bill; false for selfies, people, pets, classrooms, coffee cups, landscapes, restaurant/Swiggy/Zomato/Amazon/store receipts, code screens, or unreadable blur.
+  * "detected_document_type": one of "BESCOM_ELECTRICITY_BILL" | "OTHER_ELECTRICITY_BILL" | "OTHER_RECEIPT" | "UNRELATED_IMAGE" | "BLURRY_UNREADABLE"
+  * "utility_name_detected": e.g. "BESCOM", "MESCOM", "HESCOM", "GESCOM", "CESC", "SWIGGY", "NONE"
+  * "rejection_reason": plain-English explanation of what the image actually shows if invalid, else ""
+- If this image is NOT an electricity bill, set is_valid_document=false, pick UNRELATED_IMAGE / OTHER_RECEIPT / BLURRY_UNREADABLE, explain what the image actually shows in rejection_reason, and set ALL numeric bill fields to 0.0. NEVER invent or hallucinate bill numbers!
+
+STEP 2 — VERBATIM EXTRACTION RULES (WHEN VALID):
+1. Extract ONLY printed values verbatim into a single valid JSON object.
+2. NEVER calculate, adjust, or invent rupee totals, reading differences, or taxes.
+3. Return ONLY raw JSON with NO markdown commentary.
+4. Use 0.0 for missing numeric fields (1.0 for constant, 30 for cycle_days), null for missing optional printed sub-lines/rates/dates, and false for missing booleans.
 
 BESCOM FIELD MAPPING GUIDE:
-- bill_period_start: YYYY-MM-DD start date (from Reading Period / Bill Period)
-- bill_period_end: YYYY-MM-DD end date (Reading Date / Bill Date)
-- cycle_days: integer number of billing days (e.g., 30, 31, 38)
-- sanc_load_kw: Sanctioned Load in kW (ಮಂಜೂರಾದ ಲೋಡ್, e.g., from "3KW+0HP" extract 3.0)
-- recorded_md_kw: Recorded Maximum Demand / MD in kW (if printed, else 0.0)
-- pres_rdg: Present Reading / ಇಂದಿನ ರೀಡಿಂಗ್ (verbatim integer/float)
-- prev_rdg: Previous Reading / ಹಿಂದಿನ ರೀಡಿಂಗ್ (verbatim integer/float)
-- constant: Meter Constant / MF (usually 1.0)
-- billed_units: Consumption / Units / ಬಳಕೆ ಯೂನಿಟ್ (verbatim printed kWh units)
-- gj_eligible_units: Gruha Jyothi printed Entitlement Units / ಅರ್ಹ ಯೂನಿಟ್ cap E (prefer "Entitlement Units"; fall back to "Eligible for subsidy" only if Entitlement Units is absent; 0.0 if non-GJ)
-- fppca_rate: FPPCA rate per unit in Rs. (preserve sign, e.g., 0.20, 0.38, -0.35; else 0.0)
-- printed_tax: Electricity Tax / Tax on chargeable Energy Charges in Rs. (if Units chargeable is 0 and Sub-Total-2 == Sub-Total-1, use 0.0; NOT FY25 True-Up Tax)
-- fy25_true_up_ec: FY25 True-Up Energy / Adjustment charge in Rs. (if GJ SUB offset is also printed, use net EC = EC + GJ SUB; else 0.0)
-- fy25_true_up_tax: FY25 True-Up Tax in Rs. (if GJ TAX offset is also printed, use net Tax = TAX + GJ TAX; else 0.0)
-- arrears: Previous Arrears / ಬಾಕಿ in Rs. (else 0.0)
-- iod_credit: Interest on Deposit (IOD) credit in Rs. (preserve negative sign if credit/deduction like -3500.00, else 0.0)
-- interest_charged: Late-payment Interest / ಬಡ್ಡಿ charged on the bill in Rs. (if printed, else 0.0; NOT IOD credit)
-- printed_net_payable: Net Payable / ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ in Rs. (preserve negative sign if credit balance like -2981.00)
-- is_estimated_bill: true if marked DL / Door Lock / Estimated / Provisional / Average bill, else false
-- bill_issue_date: YYYY-MM-DD actual bill generation/issuance date (if printed, else null)
-- due_date: YYYY-MM-DD printed payment due date / ಪಾವತಿಗೆ ಕಡೆಯ ದಿನಾಂಕ (if printed, else null)
+- utility_name: "BESCOM" (or printed ESCOM like "MESCOM", "HESCOM", "CESC")
+- tariff_category: "LT-1", "LT-2", "LT-3", "LT-6(c)", etc. (normalize "LT1" -> "LT-1")
+- bill_period_start, bill_period_end: YYYY-MM-DD dates
+- cycle_days: integer billing cycle days
+- sanc_load_kw: Sanctioned Load in kW (ಮಂಜೂರಾದ ಲೋಡ್)
+- recorded_md_kw: Recorded Maximum Demand / MD in kW
+- pres_rdg, prev_rdg, constant, billed_units: meter readings, MF constant, Consumption(Units)
+- gj_eligible_units: Gruha Jyothi Entitlement Units cap E (prefer "Entitlement Units"; else "Eligible for subsidy"; 0.0 if non-GJ)
+- fppca_rate: FPPCA rate per unit (preserve negative sign, e.g., -0.35)
+- printed_tax: Electricity Tax on Energy Charges in Rs. (NOT True-Up Tax)
+- fy25_true_up_ec: net True-Up EC (EC + GJ SUB if both printed)
+- fy25_true_up_tax: net True-Up Tax (TAX + GJ TAX if both printed)
+- arrears, iod_credit (preserve negative sign), interest_charged, ex_load_penalty, md_penalty, pf_penalty, solar_rebate
+- printed_fixed_charge, printed_energy_charge, printed_fppca_charge, printed_pg_charge, printed_gj_subsidy (optional verbatim Sub-Total-1/2 amounts or null)
+- printed_fixed_rate, printed_energy_rate, printed_pg_rate (optional verbatim per-unit/per-kW rates or null)
+- other_adjustments: list of {"label": str, "amount": float} for any unusual/new cess, surcharge, or rebate not covered above
+- printed_net_payable: Net Payable in Rs. (preserve negative sign for credits)
+- is_estimated_bill: true if marked DL / Door Lock / Estimated / Provisional
+- bill_issue_date, due_date: YYYY-MM-DD dates (or null)
 
 Required JSON keys:
 {
+  "is_valid_document": true,
+  "detected_document_type": "BESCOM_ELECTRICITY_BILL",
+  "utility_name_detected": "BESCOM",
+  "rejection_reason": "",
+  "utility_name": "BESCOM",
+  "tariff_category": "LT-1",
   "bill_period_start": "",
   "bill_period_end": "",
   "cycle_days": 30,
@@ -105,6 +144,19 @@ Required JSON keys:
   "arrears": 0.0,
   "iod_credit": 0.0,
   "interest_charged": 0.0,
+  "ex_load_penalty": 0.0,
+  "md_penalty": 0.0,
+  "pf_penalty": 0.0,
+  "solar_rebate": 0.0,
+  "other_adjustments": [],
+  "printed_fixed_charge": null,
+  "printed_energy_charge": null,
+  "printed_fppca_charge": null,
+  "printed_pg_charge": null,
+  "printed_gj_subsidy": null,
+  "printed_fixed_rate": null,
+  "printed_energy_rate": null,
+  "printed_pg_rate": null,
   "printed_net_payable": 0.0,
   "is_estimated_bill": false,
   "bill_issue_date": null,
@@ -112,18 +164,24 @@ Required JSON keys:
 }"""
 
 BESCOM_OCR_USER_PROMPT = (
-    "Extract all BESCOM LT-1 fields verbatim from this bill/meter image into the exact JSON schema."
+    "First classify if this image is genuinely an electricity bill. If yes, extract all fields verbatim into JSON; "
+    "if unrelated/non-bill/unreadable, set is_valid_document=false and numeric fields to 0.0."
 )
 
 METER_OCR_PROMPT = (
-    "You are a strict electricity meter display reader. Read ONLY the cumulative kWh (energy) "
-    "number shown on this BESCOM meter LCD/dial. Ignore voltage (V), current (A), MD (kW), "
-    "date, or time screens. Return ONLY valid JSON: "
-    '{"meter_reading_kwh": float, "raw_display_text": str, "confidence": "HIGH"|"MEDIUM"|"LOW"}.'
+    "You are a strict electricity meter display classifier and reader. "
+    "First check if this image genuinely shows an electricity meter LCD/dial. "
+    "If NOT an electricity meter (e.g. selfie, room, receipt, blurry/blank), set "
+    '"is_valid_meter": false, "detected_subject": "UNRELATED_IMAGE"|"BLURRY_UNREADABLE", '
+    '"rejection_reason": str, and "meter_reading_kwh": 0.0. '
+    "If valid, read ONLY the cumulative kWh (energy) number shown on the meter LCD/dial—ignore "
+    "voltage (V), current (A), MD (kW), date, or time screens. Return ONLY valid JSON: "
+    '{"is_valid_meter": bool, "detected_subject": "ELECTRICITY_METER"|"UNRELATED_IMAGE"|"BLURRY_UNREADABLE", '
+    '"rejection_reason": str, "meter_reading_kwh": float, "raw_display_text": str, "confidence": "HIGH"|"MEDIUM"|"LOW"}.'
 )
 
 METER_OCR_USER_PROMPT = (
-    "Read ONLY the cumulative kWh reading displayed on this electricity meter screen into JSON."
+    "Classify if this is an electricity meter display, and if valid read ONLY the cumulative kWh reading into JSON."
 )
 
 
@@ -133,6 +191,16 @@ class OCRProvidersExhaustedError(RuntimeError):
     def __init__(self, message: str, pipeline_steps: list[PipelineStep]) -> None:
         super().__init__(message)
         self.pipeline_steps = pipeline_steps
+
+
+class _RejectedDocumentOutcome(Exception):
+    """Internal control-flow carrier when Stage A/B rejects an unrelated or unreadable image."""
+
+    def __init__(self, validation_meta: dict[str, Any], provider: str, model: str) -> None:
+        super().__init__(validation_meta.get("rejection_reason_en") or "Invalid document")
+        self.validation_meta = validation_meta
+        self.provider = provider
+        self.model = model
 
 
 def _is_configured_key(val: Optional[str]) -> bool:
@@ -235,22 +303,35 @@ def _extract_json_block(raw_text: str) -> dict[str, Any]:
 
 
 def _coerce_float(val: Any, default: float = 0.0) -> float:
-    """Coerce messy OCR numeric strings (currency symbols, units, commas) into float."""
+    """Coerce messy OCR numeric strings (currency symbols, units, commas, NaN/Inf) into finite float."""
     if val is None or isinstance(val, bool):
         return default
     if isinstance(val, (int, float)):
-        return float(val)
+        fval = float(val)
+        return fval if math.isfinite(fval) else default
     text = str(val).strip()
-    if not text or text.lower() in {"na", "n/a", "null", "none", "-"}:
+    if not text or text.lower() in {"na", "n/a", "null", "none", "-", "nan", "inf", "-inf"}:
         return default
     cleaned = text.replace(",", "")
     match = re.search(r"[-+]?\d+(?:\.\d+)?", cleaned)
     if not match:
         return default
     try:
-        return float(match.group(0))
+        fval = float(match.group(0))
+        return fval if math.isfinite(fval) else default
     except ValueError:
         return default
+
+
+def _coerce_optional_float(val: Any) -> Optional[float]:
+    """Coerce optional float sub-line/rate, preserving None when absent."""
+    if val is None:
+        return None
+    if isinstance(val, str) and val.strip().lower() in {"", "null", "none", "na", "n/a", "-"}:
+        return None
+    sentinel = float("nan")
+    parsed = _coerce_float(val, sentinel)
+    return parsed if math.isfinite(parsed) else None
 
 
 def _coerce_int(val: Any, default: int = 30, minimum: int = 1) -> int:
@@ -259,19 +340,25 @@ def _coerce_int(val: Any, default: int = 30, minimum: int = 1) -> int:
     return max(minimum, num)
 
 
-def _coerce_bool(val: Any) -> bool:
+def _coerce_bool(val: Any, default: bool = False) -> bool:
     """Coerce boolean or BESCOM DL/estimated indicators into bool."""
+    if val is None:
+        return default
     if isinstance(val, bool):
         return val
     if isinstance(val, (int, float)):
         return val != 0
     if isinstance(val, str):
-        return val.strip().lower() in {"true", "1", "yes", "dl", "door lock", "estimated"}
-    return False
+        low = val.strip().lower()
+        if low in {"true", "1", "yes", "dl", "door lock", "estimated"}:
+            return True
+        if low in {"false", "0", "no"}:
+            return False
+    return default
 
 
 def _coerce_optional_str(val: Any) -> Optional[str]:
-    """Normalize optional date/string values, converting empty or null strings to None."""
+    """Normalize optional strings, converting empty or null values to None."""
     if val is None:
         return None
     cleaned = str(val).strip()
@@ -280,16 +367,83 @@ def _coerce_optional_str(val: Any) -> Optional[str]:
     return cleaned
 
 
-def normalize_extracted_bill(raw: dict[str, Any]) -> ExtractedBill:
-    """Normalize raw model JSON into a validated ExtractedBill schema."""
+def _normalize_iso_date(val: Any) -> Optional[str]:
+    """Normalize common BESCOM date formats (DD/MM/YYYY, DD-Mon-YYYY, ISO) into YYYY-MM-DD."""
+    cleaned = _coerce_optional_str(val)
+    if cleaned is None:
+        return None
+    head = cleaned.split("T")[0].split(" ")[0]
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d", "%d/%m/%y", "%d-%m-%y", "%d-%b-%Y"):
+        try:
+            return datetime.strptime(head, fmt).date().isoformat()
+        except ValueError:
+            continue
+    for fmt in ("%d %b %Y", "%d %B %Y"):
+        try:
+            return datetime.strptime(cleaned, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return cleaned
+
+
+def _infer_cycle_days(raw: dict[str, Any], start_iso: str, end_iso: str) -> int:
+    """Use printed cycle_days if present (clamped 1..365), otherwise derive from period dates."""
+    raw_cycle = raw.get("cycle_days")
+    if raw_cycle is not None and str(raw_cycle).strip() not in {"", "0", "null", "None"}:
+        parsed = _coerce_int(raw_cycle, default=30, minimum=1)
+        if 1 <= parsed <= 365:
+            return parsed
+    if start_iso and end_iso:
+        try:
+            d1 = datetime.strptime(start_iso, "%Y-%m-%d").date()
+            d2 = datetime.strptime(end_iso, "%Y-%m-%d").date()
+            diff = (d2 - d1).days
+            if 1 <= diff <= 365:
+                return diff
+        except ValueError:
+            pass
+    return 30
+
+
+def _normalize_tariff_category(val: Any) -> str:
+    """Normalize tariff category labels such as 'LT1' -> 'LT-1', 'LT3' -> 'LT-3'."""
+    cleaned = (_coerce_optional_str(val) or "LT-1").upper().replace(" ", "")
+    m = re.match(r"^LT-?(\d+(?:\([A-Z0-9]+\))?)$", cleaned)
+    if m:
+        return f"LT-{m.group(1)}"
+    return cleaned
+
+
+def _sanitize_other_adjustments(raw_val: Any) -> list[dict[str, Any]]:
+    """Sanitize optional list of miscellaneous surcharge/rebate line items."""
+    if not isinstance(raw_val, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in raw_val:
+        if not isinstance(entry, dict):
+            continue
+        label = _coerce_optional_str(entry.get("label")) or "Other Adjustment"
+        amt = _coerce_float(entry.get("amount"), 0.0)
+        if amt != 0.0:
+            out.append({"label": label, "amount": round(amt, 2)})
+    return out
+
+
+def _sanitize_extracted_dict(raw: dict[str, Any]) -> dict[str, Any]:
+    """Sanitize messy OCR dictionary into clean types and ISO dates before Pydantic validation."""
     constant_val = _coerce_float(raw.get("constant"), 1.0)
     if constant_val <= 0.0:
         constant_val = 1.0
 
-    normalized = {
-        "bill_period_start": str(raw.get("bill_period_start") or "").strip(),
-        "bill_period_end": str(raw.get("bill_period_end") or "").strip(),
-        "cycle_days": _coerce_int(raw.get("cycle_days"), default=30, minimum=1),
+    start_iso = _normalize_iso_date(raw.get("bill_period_start")) or ""
+    end_iso = _normalize_iso_date(raw.get("bill_period_end")) or ""
+
+    return {
+        "utility_name": (_coerce_optional_str(raw.get("utility_name")) or _coerce_optional_str(raw.get("utility_name_detected")) or "BESCOM").upper(),
+        "tariff_category": _normalize_tariff_category(raw.get("tariff_category")),
+        "bill_period_start": start_iso,
+        "bill_period_end": end_iso,
+        "cycle_days": _infer_cycle_days(raw, start_iso, end_iso),
         "sanc_load_kw": max(0.0, _coerce_float(raw.get("sanc_load_kw"), 0.0)),
         "recorded_md_kw": max(0.0, _coerce_float(raw.get("recorded_md_kw"), 0.0)),
         "pres_rdg": max(0.0, _coerce_float(raw.get("pres_rdg"), 0.0)),
@@ -304,14 +458,120 @@ def normalize_extracted_bill(raw: dict[str, Any]) -> ExtractedBill:
         "arrears": _coerce_float(raw.get("arrears"), 0.0),
         "iod_credit": _coerce_float(raw.get("iod_credit"), 0.0),
         "interest_charged": max(0.0, _coerce_float(raw.get("interest_charged"), 0.0)),
+        "ex_load_penalty": max(0.0, _coerce_float(raw.get("ex_load_penalty"), 0.0)),
+        "md_penalty": max(0.0, _coerce_float(raw.get("md_penalty"), 0.0)),
+        "pf_penalty": max(0.0, _coerce_float(raw.get("pf_penalty"), 0.0)),
+        "solar_rebate": _coerce_float(raw.get("solar_rebate"), 0.0),
+        "other_adjustments": _sanitize_other_adjustments(raw.get("other_adjustments")),
+        "printed_fixed_charge": _coerce_optional_float(raw.get("printed_fixed_charge")),
+        "printed_energy_charge": _coerce_optional_float(raw.get("printed_energy_charge")),
+        "printed_fppca_charge": _coerce_optional_float(raw.get("printed_fppca_charge")),
+        "printed_pg_charge": _coerce_optional_float(raw.get("printed_pg_charge")),
+        "printed_gj_subsidy": _coerce_optional_float(raw.get("printed_gj_subsidy")),
+        "printed_fixed_rate": _coerce_optional_float(raw.get("printed_fixed_rate")),
+        "printed_energy_rate": _coerce_optional_float(raw.get("printed_energy_rate")),
+        "printed_pg_rate": _coerce_optional_float(raw.get("printed_pg_rate")),
         "printed_net_payable": _coerce_float(raw.get("printed_net_payable"), 0.0),
         "is_estimated_bill": _coerce_bool(raw.get("is_estimated_bill")),
-        "bill_issue_date": _coerce_optional_str(raw.get("bill_issue_date")),
-        "due_date": _coerce_optional_str(raw.get("due_date")),
+        "bill_issue_date": _normalize_iso_date(raw.get("bill_issue_date")),
+        "due_date": _normalize_iso_date(raw.get("due_date")),
     }
-    bill = ExtractedBill(**normalized)
 
-    # Reject completely blank hallucinations where every key numerical field is zero.
+
+def _rejection_kannada(doc_type: str) -> str:
+    """Return user-friendly Kannada message for rejected non-bill uploads."""
+    if doc_type == "OTHER_RECEIPT":
+        return "ಇದು ವಿದ್ಯುತ್ ಬಿಲ್ ಅಲ್ಲ (ಬೇರೆ ರಸೀದಿ). ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ BESCOM ವಿದ್ಯುತ್ ಬಿಲ್ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+    if doc_type == "BLURRY_UNREADABLE":
+        return "ಫೋಟೋ ಅಸ್ಪಷ್ಟವಾಗಿದೆ ಅಥವಾ ಓದಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ ವಿದ್ಯುತ್ ಬಿಲ್ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+    return "ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ಚಿತ್ರವು ವಿದ್ಯುತ್ ಬಿಲ್ ಅಲ್ಲ. ದಯವಿಟ್ಟು BESCOM ಬಿಲ್ ಫೋಟೋ ಮಾತ್ರ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+
+
+def _validate_bill_plausibility(
+    raw: dict[str, Any],
+    bill: ExtractedBill,
+) -> Optional[dict[str, Any]]:
+    """Stage B Python Sanity Firewall: returns rejection metadata if invalid/hallucinated, else None."""
+    has_classifier = ("is_valid_document" in raw) or ("detected_document_type" in raw)
+    is_valid_flag = _coerce_bool(raw.get("is_valid_document"), default=True)
+    doc_type = (_coerce_optional_str(raw.get("detected_document_type")) or "BESCOM_ELECTRICITY_BILL").upper()
+    raw_reason = _coerce_optional_str(raw.get("rejection_reason")) or ""
+
+    if (not is_valid_flag) or (doc_type in INVALID_DOC_TYPES):
+        en_msg = raw_reason or (
+            "Uploaded photo is not a recognizable electricity bill. "
+            "Please upload a clear BESCOM or ESCOM electricity slip."
+        )
+        return {
+            "is_valid_document": False,
+            "detected_document_type": doc_type if doc_type in INVALID_DOC_TYPES else "UNRELATED_IMAGE",
+            "rejection_reason_en": en_msg,
+            "rejection_reason_kn": _rejection_kannada(doc_type),
+        }
+
+    all_zero = (
+        bill.pres_rdg == 0.0
+        and bill.prev_rdg == 0.0
+        and bill.billed_units == 0.0
+        and bill.printed_net_payable == 0.0
+    )
+    if all_zero and has_classifier:
+        en_msg = (
+            "Could not detect readable electricity meter readings or payable amount. "
+            "Please upload a clear, well-lit electricity bill photo."
+        )
+        return {
+            "is_valid_document": False,
+            "detected_document_type": "BLURRY_UNREADABLE",
+            "rejection_reason_en": en_msg,
+            "rejection_reason_kn": _rejection_kannada("BLURRY_UNREADABLE"),
+        }
+
+    if (
+        bill.sanc_load_kw < 0.0
+        or bill.sanc_load_kw > 100.0
+        or bill.billed_units < 0.0
+        or bill.billed_units > 50000.0
+        or bill.fppca_rate < -5.0
+        or bill.fppca_rate > 10.0
+    ):
+        en_msg = (
+            "Extracted numbers fall outside physical LT/HT residential bill bounds; "
+            "image may be corrupted or unrelated."
+        )
+        return {
+            "is_valid_document": False,
+            "detected_document_type": "UNRELATED_IMAGE",
+            "rejection_reason_en": en_msg,
+            "rejection_reason_kn": _rejection_kannada("UNRELATED_IMAGE"),
+        }
+
+    return None
+
+
+def normalize_extracted_bill(raw: dict[str, Any]) -> ExtractedBill:
+    """Normalize raw model JSON into a validated ExtractedBill schema."""
+    sanitized = _sanitize_extracted_dict(raw)
+    bill = ExtractedBill(**sanitized)
+
+    if (
+        bill.sanc_load_kw == 0.0
+        and bill.pres_rdg == 0.0
+        and bill.prev_rdg == 0.0
+        and bill.billed_units == 0.0
+        and bill.printed_net_payable == 0.0
+    ):
+        raise ValueError("OCR extracted all-zero bill payload; failing over to next provider")
+    return bill
+
+
+def _normalize_bill_for_cascade(raw: dict[str, Any], *, provider: str = "", model: str = "") -> ExtractedBill:
+    """Stage A + B wrapper for live vision cascade: turns non-bill classifications into structured rejections."""
+    sanitized = _sanitize_extracted_dict(raw)
+    bill = ExtractedBill(**sanitized)
+    rejection = _validate_bill_plausibility(raw, bill)
+    if rejection is not None:
+        raise _RejectedDocumentOutcome(rejection, provider=provider, model=model)
     if (
         bill.sanc_load_kw == 0.0
         and bill.pres_rdg == 0.0
@@ -325,6 +585,20 @@ def normalize_extracted_bill(raw: dict[str, Any]) -> ExtractedBill:
 
 def normalize_meter_reading(raw: dict[str, Any]) -> dict[str, Any]:
     """Normalize raw meter LCD OCR JSON into verified meter_reading_kwh payload."""
+    is_valid = _coerce_bool(raw.get("is_valid_meter"), default=True)
+    subject = (_coerce_optional_str(raw.get("detected_subject")) or "ELECTRICITY_METER").upper()
+    rejection_reason = _coerce_optional_str(raw.get("rejection_reason"))
+
+    if (not is_valid) or (subject in INVALID_DOC_TYPES):
+        return {
+            "meter_reading_kwh": 0.0,
+            "raw_display_text": "UNREADABLE",
+            "confidence": "LOW",
+            "is_valid_meter": False,
+            "detected_subject": subject if subject in INVALID_DOC_TYPES else "UNRELATED_IMAGE",
+            "rejection_reason": rejection_reason or "Image does not show an electricity meter display.",
+        }
+
     if "meter_reading_kwh" not in raw or raw.get("meter_reading_kwh") is None:
         raise ValueError("Missing meter_reading_kwh in meter OCR output")
 
@@ -342,6 +616,9 @@ def normalize_meter_reading(raw: dict[str, Any]) -> dict[str, Any]:
         "meter_reading_kwh": round(reading, 3),
         "raw_display_text": raw_text,
         "confidence": conf,
+        "is_valid_meter": True,
+        "detected_subject": "ELECTRICITY_METER",
+        "rejection_reason": None,
     }
 
 
@@ -364,12 +641,13 @@ async def _call_gemini_single(
     mime_type: str,
     system_prompt: str = BESCOM_OCR_SYSTEM_PROMPT,
     user_prompt: str = BESCOM_OCR_USER_PROMPT,
-    timeout_s: float = 11.0,
+    timeout_s: float = 20.0,
 ) -> dict[str, Any]:
-    """Call a single Gemini model via google-genai async context manager."""
+    """Call a single Gemini model via google-genai async context manager (min 10s deadline)."""
+    deadline_ms = max(10000, int(timeout_s * 1000))
     client_kwargs: dict[str, Any] = {
         "api_key": api_key,
-        "http_options": genai_types.HttpOptions(timeout=int(timeout_s * 1000)),
+        "http_options": genai_types.HttpOptions(timeout=deadline_ms),
     }
     if vertexai:
         client_kwargs["vertexai"] = True
@@ -381,7 +659,6 @@ async def _call_gemini_single(
         "response_mime_type": "application/json",
         "max_output_tokens": 2048,
     }
-    # Disable thinking tokens on thinking-capable Flash/Hydrogen models so OCR stays fast and never truncates JSON.
     if "lite" not in model_name.lower():
         config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
 
@@ -407,19 +684,46 @@ async def _try_gemini_cascade(
     *,
     system_prompt: str = BESCOM_OCR_SYSTEM_PROMPT,
     user_prompt: str = BESCOM_OCR_USER_PROMPT,
-    normalizer: Callable[[dict[str, Any]], T] = normalize_extracted_bill,  # type: ignore[assignment]
+    normalizer: Callable[[dict[str, Any]], T] = _normalize_bill_for_cascade,  # type: ignore[assignment]
 ) -> Optional[tuple[T, str, str]]:
-    """Layer 1: Try all configured Gemini keys and model cascade."""
+    """Layer 1: Try all configured Gemini keys and model cascade with circuit-breaker guards."""
     keys = _get_gemini_keys()
     for key_idx, key in enumerate(keys):
         key_label = f"gemini_key_{key_idx + 1}"
-        # AQ. keys are Vertex Express Mode first, then standard fallback.
+        key_sig = hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
         modes = (True, False) if key.startswith("AQ.") else (False,)
 
         for vertex_mode in modes:
             mode_label = "vertex_express" if vertex_mode else "ai_studio"
+            mode_cd_key = f"gemini:{key_sig}:{mode_label}"
+            if _is_on_cooldown(mode_cd_key):
+                steps.append(
+                    PipelineStep(
+                        layer="layer_1_gemini",
+                        provider=f"{key_label}:{mode_label}",
+                        model="cascade",
+                        status="skipped_cooldown",
+                        latency_ms=0.0,
+                        detail="Circuit breaker active (recent 401/403)",
+                    )
+                )
+                continue
 
             for model_name in GEMINI_MODEL_CASCADE:
+                model_cd_key = f"{mode_cd_key}:{model_name}"
+                if _is_on_cooldown(model_cd_key):
+                    steps.append(
+                        PipelineStep(
+                            layer="layer_1_gemini",
+                            provider=f"{key_label}:{mode_label}",
+                            model=model_name,
+                            status="skipped_cooldown",
+                            latency_ms=0.0,
+                            detail="Circuit breaker active (recent 429)",
+                        )
+                    )
+                    continue
+
                 t0 = time.perf_counter()
                 try:
                     raw_dict = await _call_gemini_single(
@@ -431,7 +735,12 @@ async def _try_gemini_cascade(
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
                     )
-                    parsed_obj = normalizer(raw_dict)
+                    try:
+                        parsed_obj = normalizer(raw_dict)
+                    except _RejectedDocumentOutcome as rej:
+                        rej.provider = "gemini"
+                        rej.model = model_name
+                        raise
                     latency = round((time.perf_counter() - t0) * 1000.0, 1)
                     steps.append(
                         PipelineStep(
@@ -443,6 +752,8 @@ async def _try_gemini_cascade(
                         )
                     )
                     return parsed_obj, "gemini", model_name
+                except _RejectedDocumentOutcome:
+                    raise
                 except genai_errors.APIError as exc:
                     latency = round((time.perf_counter() - t0) * 1000.0, 1)
                     code = getattr(exc, "code", None)
@@ -458,7 +769,10 @@ async def _try_gemini_cascade(
                         )
                     )
                     if code in (401, 403):
+                        _trip_cooldown(mode_cd_key, 600.0)
                         break
+                    if code == 429:
+                        _trip_cooldown(model_cd_key, 60.0)
                 except Exception as exc:
                     latency = round((time.perf_counter() - t0) * 1000.0, 1)
                     steps.append(
@@ -484,15 +798,29 @@ async def _call_openai_compat_vision(
     model_name: str,
     image_bytes: bytes,
     mime_type: str,
-    timeout_s: float,
+    timeout_s: float = 18.0,
     extra_headers: Optional[dict[str, str]] = None,
     extra_body: Optional[dict[str, Any]] = None,
     system_prompt: str = BESCOM_OCR_SYSTEM_PROMPT,
     user_prompt: str = BESCOM_OCR_USER_PROMPT,
-    normalizer: Callable[[dict[str, Any]], T] = normalize_extracted_bill,  # type: ignore[assignment]
+    normalizer: Callable[[dict[str, Any]], T] = _normalize_bill_for_cascade,  # type: ignore[assignment]
     steps: list[PipelineStep],
 ) -> Optional[tuple[T, str, str]]:
-    """Call an OpenAI-compatible vision endpoint (Groq, NVIDIA NIM, OpenRouter)."""
+    """Call an OpenAI-compatible vision endpoint (Groq, NVIDIA NIM, OpenRouter) with circuit breaker."""
+    cd_key = f"{provider_name}:{model_name}"
+    if _is_on_cooldown(cd_key):
+        steps.append(
+            PipelineStep(
+                layer=layer,
+                provider=provider_name,
+                model=model_name,
+                status="skipped_cooldown",
+                latency_ms=0.0,
+                detail="Circuit breaker active",
+            )
+        )
+        return None
+
     b64 = base64.b64encode(image_bytes).decode("ascii")
     data_uri = f"data:{mime_type};base64,{b64}"
 
@@ -521,11 +849,10 @@ async def _call_openai_compat_vision(
 
     t0 = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=timeout_s) as client:
+        async with httpx.AsyncClient(timeout=min(18.0, timeout_s)) as client:
             payload = {**base_payload, **(extra_body or {})}
             resp = await client.post(url, headers=headers, json=payload)
             if resp.status_code == 400 and extra_body:
-                # Some dynamically routed models reject provider-specific reasoning flags; retry plain payload.
                 resp = await client.post(url, headers=headers, json=base_payload)
             resp.raise_for_status()
             body = resp.json()
@@ -541,8 +868,13 @@ async def _call_openai_compat_vision(
                 if isinstance(chunk, dict)
             )
         raw_dict = _extract_json_block(str(content))
-        parsed_obj = normalizer(raw_dict)
         used_model = str(body.get("model") or model_name)
+        try:
+            parsed_obj = normalizer(raw_dict)
+        except _RejectedDocumentOutcome as rej:
+            rej.provider = provider_name
+            rej.model = used_model
+            raise
         latency = round((time.perf_counter() - t0) * 1000.0, 1)
         steps.append(
             PipelineStep(
@@ -554,11 +886,15 @@ async def _call_openai_compat_vision(
             )
         )
         return parsed_obj, provider_name, used_model
-    except Exception as exc:
+    except _RejectedDocumentOutcome:
+        raise
+    except httpx.HTTPStatusError as exc:
         latency = round((time.perf_counter() - t0) * 1000.0, 1)
-        detail = f"{type(exc).__name__}: {str(exc)[:140]}"
-        if isinstance(exc, httpx.HTTPStatusError):
-            detail = f"HTTP {exc.response.status_code}: {exc.response.text[:140]}"
+        code = exc.response.status_code
+        if code in (401, 403):
+            _trip_cooldown(cd_key, 600.0)
+        elif code == 429:
+            _trip_cooldown(cd_key, 60.0)
         steps.append(
             PipelineStep(
                 layer=layer,
@@ -566,7 +902,20 @@ async def _call_openai_compat_vision(
                 model=model_name,
                 status="failed",
                 latency_ms=latency,
-                detail=detail,
+                detail=f"HTTP {code}: {exc.response.text[:140]}",
+            )
+        )
+        return None
+    except Exception as exc:
+        latency = round((time.perf_counter() - t0) * 1000.0, 1)
+        steps.append(
+            PipelineStep(
+                layer=layer,
+                provider=provider_name,
+                model=model_name,
+                status="failed",
+                latency_ms=latency,
+                detail=f"{type(exc).__name__}: {str(exc)[:140]}",
             )
         )
         return None
@@ -616,6 +965,8 @@ async def _run_vision_cascade(
                 total_lat,
                 steps,
             )
+        except _RejectedDocumentOutcome:
+            raise
         except Exception as exc:
             logger.warning("Ignoring invalid cached OCR row for %s: %s", cache_key[:18], exc)
 
@@ -670,7 +1021,7 @@ async def _run_vision_cascade(
             model_name=GROQ_VISION_MODEL,
             image_bytes=image_bytes,
             mime_type=mime_type,
-            timeout_s=20.0,
+            timeout_s=18.0,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             normalizer=normalizer,
@@ -688,7 +1039,7 @@ async def _run_vision_cascade(
             model_name=NVIDIA_VISION_MODEL,
             image_bytes=image_bytes,
             mime_type=mime_type,
-            timeout_s=25.0,
+            timeout_s=18.0,
             extra_body={"chat_template_kwargs": {"enable_thinking": False}},
             system_prompt=system_prompt,
             user_prompt=user_prompt,
@@ -707,7 +1058,7 @@ async def _run_vision_cascade(
             model_name=OPENROUTER_VISION_MODEL,
             image_bytes=image_bytes,
             mime_type=mime_type,
-            timeout_s=25.0,
+            timeout_s=18.0,
             extra_headers={
                 "HTTP-Referer": "https://github.com/3xRV-Hackathon/SpaceOrigin",
                 "X-Title": "VidyuGuard BLR",
@@ -721,7 +1072,7 @@ async def _run_vision_cascade(
 
     if result is None:
         raise OCRProvidersExhaustedError(
-            "All configured Vision/OCR providers failed. Use manual Checksum Gate edit or sample presets.",
+            "Cloud OCR temporarily unreachable — edit fields manually or use a cached sample.",
             steps,
         )
 
@@ -744,21 +1095,64 @@ async def extract_bill_from_image(
     simulate_ocr_typo: bool = False,
     db_path: Optional[str | Path] = None,
 ) -> tuple[dict[str, Any], str, str, bool, float, list[PipelineStep]]:
-    """Run the 5-layer OCR cascade for BESCOM bills with SHA-256 SQLite caching."""
+    """Run the 5-layer OCR cascade for BESCOM bills with SHA-256 cache & anti-hallucination gate."""
     sha256 = hashlib.sha256(image_bytes).hexdigest()
-    bill, provider_used, model_used, cache_hit, total_lat, steps = await _run_vision_cascade(
-        image_bytes=image_bytes,
-        mime_type=mime_type,
-        cache_key=sha256,
-        system_prompt=BESCOM_OCR_SYSTEM_PROMPT,
-        user_prompt=BESCOM_OCR_USER_PROMPT,
-        normalizer=normalize_extracted_bill,
-        serializer=lambda b: b.model_dump(),
-        db_path=db_path,
-    )
-    if simulate_ocr_typo:
-        bill = apply_ocr_typo_simulation(bill)
-    return bill.model_dump(), provider_used, model_used, cache_hit, total_lat, steps
+    start_t = time.perf_counter()
+    try:
+        bill, provider_used, model_used, cache_hit, total_lat, steps = await _run_vision_cascade(
+            image_bytes=image_bytes,
+            mime_type=mime_type,
+            cache_key=sha256,
+            system_prompt=BESCOM_OCR_SYSTEM_PROMPT,
+            user_prompt=BESCOM_OCR_USER_PROMPT,
+            normalizer=_normalize_bill_for_cascade,
+            serializer=lambda b: b.model_dump(),
+            db_path=db_path,
+        )
+        if simulate_ocr_typo:
+            bill = apply_ocr_typo_simulation(bill)
+        out = bill.model_dump()
+        out["_validation"] = {
+            "is_valid_document": True,
+            "detected_document_type": (
+                "BESCOM_ELECTRICITY_BILL"
+                if bill.utility_name.upper() == "BESCOM"
+                else "OTHER_ELECTRICITY_BILL"
+            ),
+            "rejection_reason_en": None,
+            "rejection_reason_kn": None,
+        }
+        return out, provider_used, model_used, cache_hit, total_lat, steps
+    except _RejectedDocumentOutcome as rej:
+        lat = round((time.perf_counter() - start_t) * 1000.0, 1)
+        zero_bill = ExtractedBill(
+            sanc_load_kw=0.0,
+            recorded_md_kw=0.0,
+            pres_rdg=0.0,
+            prev_rdg=0.0,
+            billed_units=0.0,
+            fppca_rate=0.0,
+            printed_tax=0.0,
+            printed_net_payable=0.0,
+        )
+        out = zero_bill.model_dump()
+        out["_validation"] = rej.validation_meta
+        step = PipelineStep(
+            layer="anti_hallucination_gate",
+            provider=rej.provider or "ocr_classifier",
+            model=rej.model or "classifier",
+            status="rejected_document",
+            latency_ms=lat,
+            detail=rej.validation_meta.get("rejection_reason_en"),
+        )
+        return (
+            out,
+            rej.provider or "ocr_classifier",
+            rej.model or "classifier",
+            False,
+            lat,
+            [step],
+        )
 
 
 async def extract_meter_reading_with_fallback(
@@ -844,7 +1238,7 @@ async def _ping_openai_compat(
     model_name: str,
     extra_headers: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
-    """Quick 8-second health check for Groq, NVIDIA NIM, or OpenRouter."""
+    """Quick 10-second health check for Groq, NVIDIA NIM, or OpenRouter."""
     if not _is_configured_key(api_key):
         return {
             "provider": name,
