@@ -80,6 +80,22 @@
 - `backend/tests/test_ocr.py` & `backend/tests/test_module1.py` — Added Meter LCD OCR + cache namespace isolation tests and `MeterReadResponse` / `DueDateCompliance` schema checks.
 - *(Note: `POST /api/v1/meter-read`, `POST /api/v1/meter-read-sample/{sample_id}`, and `late_issued_post_due` demo fixture will be wired into `main.py` and `demo_fixtures.py` in Module 5.)*
 
+---
+
+## Module 4 — Open-Meteo Weather Client (`weather_client.py`) & 1-Param Ridge Forecaster (`forecaster.py`)
+**Status:** Verified & Passing (`4/4` tests in `test_forecast.py`, `36/36` total across `backend/tests`, live Open-Meteo API verified)
+
+### Files Created
+- `backend/weather_client.py` — Async `httpx` client fetching Bengaluru (`12.9716, 77.5946`) 16-day `temperature_2m_max` from Open-Meteo once per IST day into SQLite `weather_cache`, with `[33.0] * 16` offline fallback.
+- `backend/forecaster.py` — Closed-form 1-parameter non-negative Ridge cooling model (`> 27.0°C`) with cool-month median `b0`, damped mid-month drift (`alpha = t / N`), period-scaled uncertainty cone (`sigma_rem = sigma_u * (N - t) / N`), `math.erf` breach probabilities, AC (`-8.4 u`) & Geyser (`-4.0 u`) what-if toggles, Day `0..30` Recharts `daily_series`, and live Leave-One-Out MAE comparison across `naive_last_cycle`, `linear_run_rate`, and `weather_tmax_ridge`.
+- `backend/tests/test_forecast.py` — Unit tests verifying unified April targets (`196.8`, `205.8`, `193.4`, `74%` -> `23%` cliff risk, `₹1,371.90` jump), `ForecastResponse` schema conformance, LOO MAE model ordering, end-of-cycle edge cases, and Open-Meteo daily caching + failure fallback.
+
+### Verification Results
+- `pytest backend\tests -v` -> `36 passed in 0.62s`.
+- Unified April targets: `Normal: 196.8`, `Heatwave: 205.8`, `Tweaked: 193.4`.
+- Live Open-Meteo Bengaluru check: `2026-12-05 open-meteo 16 [28.7, 28.8, 29.3, 30.0, 29.8] CACHE MATCH: True`.
+
+
 
 
 
